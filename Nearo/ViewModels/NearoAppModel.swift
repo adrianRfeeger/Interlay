@@ -253,6 +253,7 @@ public final class NearoAppModel {
             previous.handset.forget()
         }
         connectedDevices = connected.sorted(by: byName)
+        EdgeSession.shared.refresh(connectedDevices)
         availableDevices = available.sorted(by: byName)
         offlineDevices = offline.sorted(by: byName)
 
@@ -314,6 +315,8 @@ public final class NearoAppModel {
         vm.onSendFiles = { urls in service.sendFiles(urls, to: deviceId) }
         vm.onFindPhone = { service.ringPhone(deviceId) }
         vm.onLockDevice = { service.lockPhone(deviceId) }
+        vm.supportsEdgeKeyboard = connection.peerDeviceInfo?.incomingCapabilities.contains(MousepadPlugin.edgeKeyboard) == true
+        vm.supportsEdgeReturn = connection.peerDeviceInfo?.outgoingCapabilities.contains(MousepadPlugin.edgeReturn) == true
         if connection.peerDeviceInfo?.incomingCapabilities.contains(MousepadPlugin.requestType) == true {
             vm.onRemoteInput = { [weak connection] body in
                 guard let connection, connection.pairState == .paired, !connection.isDisconnected,
@@ -501,12 +504,15 @@ public final class NearoAppModel {
             return
         }
 
-        guard let mountURL = PhotosScanner.shared.mountURL(for: device.id, deviceName: device.name) else {
-            return
-        }
-
+        // Even looking up the mount can wait on NFS while a handset sleeps.
+        guard !device.isLoadingPhotos else { return }
         device.isLoadingPhotos = true
+        let name = device.name
         Task.detached(priority: .utility) {
+            guard let mountURL = PhotosScanner.shared.mountURL(for: device.id, deviceName: name) else {
+                await MainActor.run { device.isLoadingPhotos = false }
+                return
+            }
             let scanned = await PhotosScanner.shared.scan(mountURL: mountURL)
             PhotosScanner.shared.saveCachedPhotos(scanned, for: device.id)
             await MainActor.run {

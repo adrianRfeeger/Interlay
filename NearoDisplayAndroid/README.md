@@ -10,6 +10,8 @@ From the Nearo checkout, run these commands with the Android SDK installed and `
 git clone https://github.com/KDE/kdeconnect-android.git
 git -C kdeconnect-android checkout 5bcaa7dd615cfb37140f4013155997b22c1835ed
 git -C kdeconnect-android apply ../NearoDisplayAndroid/kdeconnect.patch
+git -C kdeconnect-android apply ../NearoDisplayAndroid/edge.patch
+git -C kdeconnect-android apply ../NearoDisplayAndroid/keyboard.patch
 (cd kdeconnect-android && ./gradlew assembleDebug)
 ```
 
@@ -18,3 +20,17 @@ The APK is at `kdeconnect-android/build/outputs/apk/debug/kdeconnect-android-deb
 ## Build the standalone USB receiver
 
 Open `NearoDisplayAndroid` in Android Studio and build the debug APK, or run `gradle assembleDebug` in this directory. The APK is at `app/build/outputs/apk/debug/app-debug.apk`. USB display extension uses Android platform-tools and requires the tablet to authorize USB debugging.
+
+## Pointer handoff
+
+The optional `edge.patch` adds automatic return to the Mac. It also applies independently to the pinned KDE Connect revision. Enable the Android mouse receiver and its accessibility service. After reconnecting, open Remote Input on the Mac and enable Pointer handoff.
+
+The receiver advertises `nearo.pointer.return`. Nearo sends a session identifier, entry side and relative height in a mousepad request. The receiver checks its own cursor coordinates after movement and replies only when movement reaches the entry edge without dragging. An empty mousepad request ends the session.
+
+During handoff, the Mac sends a session heartbeat every 10 seconds. The Android receiver wakes the display on entry and holds a screen wake lock for up to 35 seconds after the last heartbeat. It releases the lock on return, manual exit or plugin shutdown. Heartbeats do not wake a screen that the user has put back to sleep. Android still controls device unlocking.
+
+## Keyboard handoff
+
+Apply `keyboard.patch` after `edge.patch`. On Android 14 and later, the receiver advertises `nearo.pointer.keyboard`. Enable **Use Mac keyboard during handoff** for the paired device in Remote Input. The receiver accepts keyboard packets only for the matching keyboard-enabled session. It sends text to Android’s current input connection and sends key events for navigation and editing. It never reads back the field or replaces its contents. The tablet must be awake and unlocked.
+
+Devices without this capability use KDE Connect’s standard keyboard receiver. Its behaviour depends on the input method and the target app.

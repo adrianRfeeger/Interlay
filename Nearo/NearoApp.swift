@@ -22,7 +22,7 @@ final class NearoAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { widgetPublisher?.stopped() }
+    func applicationWillTerminate(_ notification: Notification) { EdgeSession.shared.stop(); widgetPublisher?.stopped() }
 
     /// Finish drive work before a menu action enters AppKit’s modal termination loop.
     static func quit() {

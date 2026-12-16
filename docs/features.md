@@ -101,3 +101,19 @@ Feature inventory for Nearo 1.0.0. The entries below map shipping features to re
 ## Phone-side captures
 
 Placeholder by request. Add shareable Android screenshots for pairing, focused text and scrolling, a notification reply, a file arriving, multimedia controls, clipboard sharing, commands and presentation input when the test phone is available. A screenshot of the Mac controls does not verify an end-to-end phone action.
+
+## Pointer handoff
+
+Open **Overview → Remote Input** for the phone or tablet you want to control. Enable **Pointer handoff**, choose the Mac display, then select the side where the device sits. You can close the Remote Input window. Only one paired device can use handoff at a time.
+
+Pause for a quarter of a second at the selected edge, away from the corners. Handoff skips edges shared with another Mac display and stays on the Mac while you drag. The floating panel shows the device name and your return shortcut.
+
+With the [updated Android companion](../NearoDisplayAndroid/README.md), move back across the boundary to return. With any receiver, use **Option-X** (or your configured shortcut) or press both mouse buttons together. If the phone does not respond, check the mouse receiver and accessibility settings in KDE Connect. Turn off Pointer handoff to keep using **Lock input** manually.
+
+Nearo can stay in the background while you use another Mac app. With the updated companion, crossing the edge wakes the tablet and keeps its display on until you return. Unlock the tablet locally if prompted. Returning to the Mac restores the tablet’s normal screen timeout. A click taps the current location. Hold and move to drag.
+
+### Use the Mac keyboard on Android
+
+In **Overview → Remote Input**, enable **Pointer handoff** and select **Use Mac keyboard during handoff**. Click a text field on the tablet and type. Check that the floating panel says **Keyboard on** and that the intended field has focus before typing a password. Move the pointer back to the Mac or use the unlock shortcut to stop forwarding keys.
+
+This setting is saved separately for each device and starts off. With the updated Android 14+ companion, typing goes directly to the focused editor, including supported password fields, without changing your Android keyboard. The tablet must be unlocked. Manual **Lock input** keeps its own keyboard behaviour.

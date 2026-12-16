@@ -4,6 +4,8 @@ import AppKit
 @MainActor
 @Observable
 final class RemotePointerCapture {
+    private(set) static weak var owner: RemotePointerCapture?
+    var onStop: (() -> Void)?
     private(set) var isLocked = false
     private(set) var error: String?
     private var monitor: Any?
@@ -13,12 +15,13 @@ final class RemotePointerCapture {
     private var shortcut = RemoteUnlockShortcut()
     private var soloModifier: UInt16?
     private var dragging = false
+    private var dragStart = RemoteDragStart()
     private var send: (([String: Any]) -> Void)?
 
     private var phoneScroll: PhoneScroll?
 
     func start(isPhone: Bool, shortcut: RemoteUnlockShortcut, send: @escaping ([String: Any]) -> Void) {
-        guard !isLocked, let window = NSApp.keyWindow else { return }
+        guard Self.owner == nil, !isLocked, let window = NSApp.keyWindow else { return }
         error = nil
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged,
             .otherMouseDragged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
@@ -43,7 +46,8 @@ final class RemotePointerCapture {
         self.send = send
         self.shortcut = shortcut
         window.makeFirstResponder(nil)
-        presentation = RemoteInputPresentation(window: window)
+        Self.owner = self
+        if onStop == nil { presentation = RemoteInputPresentation(window: window) }
         NSCursor.hide()
         isLocked = true
     }
@@ -66,8 +70,11 @@ final class RemotePointerCapture {
         if dragging { send?(["singlerelease": true]) }
         send?([:]) // KDE Connect hides the remote pointer on an empty mouse request.
         dragging = false
+        dragStart = RemoteDragStart()
         send = nil
         window = nil
+        Self.owner = nil
+        onStop?()
     }
 
     private func handle(_ event: NSEvent) -> NSEvent? {
@@ -91,6 +98,7 @@ final class RemotePointerCapture {
                 }
             }
         case .leftMouseDown, .rightMouseDown:
+            if event.type == .leftMouseDown { dragStart = RemoteDragStart() }
             if NSEvent.pressedMouseButtons & 3 == 3 { stop() }
         case .leftMouseUp:
             send?(dragging ? ["singlerelease": true] : ["singleclick": true])
@@ -99,12 +107,15 @@ final class RemotePointerCapture {
         case .otherMouseUp:
             if event.buttonNumber == 2 { send?(["middleclick": true]) }
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            var motion = CGPoint(x: event.deltaX, y: event.deltaY)
             if event.type == .leftMouseDragged, !dragging {
+                guard let initial = dragStart.add(motion) else { return nil }
+                motion = initial
                 dragging = true
                 send?(["singlehold": true])
             }
-            if event.deltaX != 0 || event.deltaY != 0 {
-                send?(["dx": Double(event.deltaX), "dy": Double(event.deltaY)])
+            if motion != .zero {
+                send?(["dx": Double(motion.x), "dy": Double(motion.y)])
             }
         case .scrollWheel:
             if phoneScroll != nil {
@@ -180,5 +191,16 @@ struct PhoneScroll {
         if precise && abs(distance) < 32 { return nil }
         distance = precise ? distance.truncatingRemainder(dividingBy: 32) : 0
         return delta < 0 ? 500 : -500
+    }
+}
+
+/// Buffer small movements until a press becomes a drag. A release before that is a click.
+struct RemoteDragStart {
+    private var delta = CGPoint.zero
+
+    mutating func add(_ step: CGPoint) -> CGPoint? {
+        delta.x += step.x
+        delta.y += step.y
+        return hypot(delta.x, delta.y) >= 4 ? delta : nil
     }
 }

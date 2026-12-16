@@ -69,6 +69,8 @@ public final class DeviceViewModel: Identifiable, Hashable {
     /// Whether the device accepts lock requests. KDE Connect for Android has no
     /// lock feature, so this is only true for desktops running KDE Connect.
     public var canLock = false
+    var supportsEdgeKeyboard = false
+    var supportsEdgeReturn = false
     var onRemoteInput: (([String: Any]) -> Bool)?
     /// Whether there's anything to set the volume of: on Android, a media app
     /// with an active session.

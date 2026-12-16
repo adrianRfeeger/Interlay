@@ -1,0 +1,158 @@
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
+index fea81a7..1ef17db 100644
+--- a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
+@@ -8,6 +8,10 @@ package org.kde.kdeconnect.plugins.mousereceiver
+ import android.accessibilityservice.AccessibilityService
+ import android.os.Build
+ import android.os.SystemClock
++import android.os.Handler
++import android.os.Looper
++import android.app.KeyguardManager
++import android.view.KeyEvent
+ import android.os.PowerManager
+ import android.content.Context
+ import android.provider.Settings
+@@ -41,6 +45,8 @@ class MouseReceiverPlugin : Plugin() {
+             .create()
+ 
+     private var edgeSession: String? = null
++    @Volatile private var keyboardSession: String? = null
++    private val main by lazy { Handler(Looper.getMainLooper()) }
+     private var fromLeft = false
+     private var entry: EdgeEntry? = null
+ 
+@@ -73,6 +79,7 @@ class MouseReceiverPlugin : Plugin() {
+     }
+ 
+     private fun endSession() {
++        keyboardSession = null
+         edgeSession = null
+         entry = null
+         releaseScreen()
+@@ -83,7 +90,45 @@ class MouseReceiverPlugin : Plugin() {
+         super.onDestroy()
+     }
+ 
++    // Android 14+ already enables flagInputMethodEditor for this service.
++    // Never inspect or replace the field value, including for password editors.
++    @RequiresApi(34)
++    private fun deliverKey(packet: NetworkPacket) {
++        if (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
++        val editor = KdeConnectAccessibilityService.instance?.inputMethod ?: return
++        val info = editor.currentInputEditorInfo ?: return
++        if (info.packageName == "com.android.systemui") return
++        val input = editor.currentInputConnection ?: return
++        val code = when (edgeKeyAction(packet)) {
++            "text" -> return input.commitText(packet.getString("key"), 1, null)
++            "select-all" -> return input.performContextMenuAction(android.R.id.selectAll)
++            "backspace" -> KeyEvent.KEYCODE_DEL
++            "delete-forward" -> KeyEvent.KEYCODE_FORWARD_DEL
++            "left" -> KeyEvent.KEYCODE_DPAD_LEFT
++            "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
++            "up" -> KeyEvent.KEYCODE_DPAD_UP
++            "down" -> KeyEvent.KEYCODE_DPAD_DOWN
++            "tab" -> KeyEvent.KEYCODE_TAB
++            "enter" -> KeyEvent.KEYCODE_ENTER
++            else -> return
++        }
++        val now = SystemClock.uptimeMillis()
++        val flags = if (packet.getBoolean("shift", false)) KeyEvent.META_SHIFT_ON else 0
++        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, flags)
++        input.sendKeyEvent(down)
++        input.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
++    }
++
+     override fun onPacketReceived(np: NetworkPacket): Boolean {
++        if (np.type == EDGE_KEY) {
++            val id = np.getString("nearoEdgeSession")
++            if (id.isEmpty() || id != keyboardSession) return true
++            main.post {
++                if (id != keyboardSession || !power.isInteractive) return@post
++                if (Build.VERSION.SDK_INT >= 34) deliverKey(np)
++            }
++            return true
++        }
+         if (getMousePadPacketType(np) != MousePadPacketType.Mouse) {
+             return false // This packet will be handled by the remotekeyboard instead, silently ignore
+         }
+@@ -95,6 +140,7 @@ class MouseReceiverPlugin : Plugin() {
+                 if (fraction !in 0.0..1.0) return false
+                 wakeScreen()
+                 edgeSession = session
++                keyboardSession = session.takeIf { np.getBoolean("nearoKeyboard", false) }
+                 fromLeft = np.getBoolean("nearoEnterLeft", false)
+                 entry = EdgeEntry(fromLeft, SystemClock.uptimeMillis())
+                 KdeConnectAccessibilityService.instance?.enterFromEdge(fromLeft, fraction)
+@@ -211,11 +257,14 @@ class MouseReceiverPlugin : Plugin() {
+     override val description: String
+         get() = context.getString(R.string.mouse_receiver_plugin_description)
+ 
+-    override val supportedPacketTypes: Array<String> = arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST)
++    override val supportedPacketTypes: Array<String> =
++        if (Build.VERSION.SDK_INT >= 34) arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST, EDGE_KEY)
++        else arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST)
+ 
+     override val outgoingPacketTypes: Array<String> = arrayOf(EDGE_RETURN)
+ 
+     companion object {
++        private const val EDGE_KEY = "nearo.pointer.keyboard"
+         private const val EDGE_RETURN = "nearo.pointer.return"
+         private const val PACKET_TYPE_MOUSEPAD_REQUEST = "kdeconnect.mousepad.request"
+     }
+@@ -234,3 +283,23 @@ internal class EdgeEntry(private val left: Boolean, private val started: Long) {
+         return dx
+     }
+ }
++
++internal fun edgeKeyAction(packet: NetworkPacket): String? {
++    if (packet.getBoolean("alt", false)) return null
++    val text = packet.getString("key")
++    if (packet.getBoolean("super", false) || packet.getBoolean("ctrl", false)) {
++        return if (text.equals("a", ignoreCase = true)) "select-all" else null
++    }
++    return when (packet.getInt("specialKey", 0)) {
++        0 -> if (text.isNotEmpty() && text.length <= 1024) "text" else null
++        1 -> "backspace"
++        2 -> "tab"
++        3, 12 -> "enter"
++        4 -> "left"
++        5 -> "up"
++        6 -> "right"
++        7 -> "down"
++        13 -> "delete-forward"
++        else -> null
++    }
++}
+diff --git a/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt b/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
+index edea09b..d4a7560 100644
+--- a/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
++++ b/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
+@@ -2,11 +2,27 @@
+ package org.kde.kdeconnect
+ 
+ import org.kde.kdeconnect.plugins.mousereceiver.EdgeEntry
++import org.kde.kdeconnect.plugins.mousereceiver.edgeKeyAction
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertNull
+ import org.junit.Test
+ 
+ class EdgeReturnTest {
++    @Test fun keyboardDoesNotTypeShortcutLetters() {
++        val packet = NetworkPacket("nearo.pointer.keyboard")
++        packet["key"] = "S"
++        assertEquals("text", edgeKeyAction(packet))
++        packet["super"] = true
++        assertNull(edgeKeyAction(packet))
++        packet["key"] = "a"
++        assertEquals("select-all", edgeKeyAction(packet))
++        packet["super"] = false
++        packet["specialKey"] = 1
++        assertEquals("backspace", edgeKeyAction(packet))
++        packet["specialKey"] = 17
++        assertNull(edgeKeyAction(packet))
++    }
++
+     @Test fun rotationPreservesRelativePositionDuringWake() {
+         assertEquals(2496, resizedPointerX(1536, 1600, 2560))
+         assertEquals(2396, resizedPointerX(1436, 1600, 2560))

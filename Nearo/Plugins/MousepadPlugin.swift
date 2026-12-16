@@ -8,6 +8,8 @@
 import Foundation
 
 public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
+    static let edgeKeyboard = "nearo.pointer.keyboard"
+    static let edgeReturn = "nearo.pointer.return"
     public static let requestType = "kdeconnect.mousepad.request"
     public static let keyboardStateType = "kdeconnect.mousepad.keyboardstate"
     public static let echoType = "kdeconnect.mousepad.echo"
@@ -16,11 +18,12 @@ public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
         var fields = body
         // Android reads an absent specialKey as -1 and skips ordinary text input.
         if fields["key"] != nil && fields["specialKey"] == nil { fields["specialKey"] = 0 }
-        return NetworkPacket(type: requestType, body: fields)
+        let dedicated = fields.removeValue(forKey: "nearoUseEdgeKeyboard") as? Bool == true
+        return NetworkPacket(type: dedicated ? edgeKeyboard : requestType, body: fields)
     }
 
     public var supportedPacketTypes: [String] {
-        [Self.requestType]
+        [Self.requestType, Self.edgeReturn]
     }
 
     private let textFocus = RemoteTextFocus()
@@ -57,6 +60,11 @@ public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
+        if packet.type == Self.edgeReturn {
+            guard connection.pairState == .paired, let id = connection.peerDeviceInfo?.deviceId else { return }
+            Task { @MainActor in EdgeSession.shared.receive(packet, from: id) }
+            return
+        }
         guard packet.type == Self.requestType else { return }
 
         if packet.has("nearoWatchTextFocus") {

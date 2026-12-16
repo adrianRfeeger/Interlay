@@ -12,6 +12,9 @@ struct RemoteInputView: View {
     @AppStorage(WorkspaceTheme.key) private var theme = WorkspaceTheme.nearo
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    private let edge = EdgeSession.shared
+    @State private var screens = NSScreen.screens
+
     private var available: Bool { device.isConnected && device.onRemoteInput != nil }
 
     var body: some View {
@@ -56,6 +59,10 @@ struct RemoteInputView: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .workspaceCard(radius: 16)
+
+            if device.deviceType == .phone || device.deviceType == .tablet {
+                edgeOptions
+            }
 
             if showsComposer {
                 HStack(spacing: 10) {
@@ -119,6 +126,59 @@ struct RemoteInputView: View {
             capture.stop(ifWindow: $0.object as? NSWindow)
         }
         .onDisappear { capture.stop() }
+    }
+
+    private var edgeOptions: some View {
+        let enabled = edge.target == device.id
+        let display = screens.first(where: { $0.edgeID == edge.screenID }) ?? screens.first
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Toggle("Pointer handoff", isOn: Binding(get: { enabled }, set: { on in
+                    edge.configure(on ? device : nil, display: display?.edgeID ?? "", edge: edge.side)
+                }))
+                .toggleStyle(.switch)
+                .disabled(!enabled && (!available || display == nil))
+                Spacer()
+                if enabled {
+                    Picker("Display", selection: Binding(get: { edge.screenID }, set: {
+                        edge.configure(device, display: $0, edge: edge.side)
+                    })) {
+                        if !screens.contains(where: { $0.edgeID == edge.screenID }) {
+                            Text("Disconnected").tag(edge.screenID)
+                        }
+                        ForEach(screens, id: \.edgeID) { Text($0.localizedName).tag($0.edgeID) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 190)
+                    Picker("Edge", selection: Binding(get: { edge.side }, set: {
+                        edge.configure(device, display: edge.screenID, edge: $0)
+                    })) {
+                        Text("Left").tag(EdgeTrigger.Side.left)
+                        Text("Right").tag(EdgeTrigger.Side.right)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).frame(width: 120)
+                }
+            }
+            if enabled {
+                Toggle("Use Mac keyboard during handoff", isOn: Binding(
+                    get: { edge.keyboardEnabled }, set: { edge.setKeyboard($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .help(device.supportsEdgeKeyboard
+                    ? "Click a field on Android to type, including password fields. Return the pointer to the Mac to stop."
+                    : "Uses KDE Connect’s remote keyboard. Supported fields depend on your Android keyboard settings.")
+                Text(edge.error ?? (device.supportsEdgeReturn
+                    ? "Pause at the outer edge to switch. Move back across the same boundary to return."
+                    : "Pause at the outer edge to switch. Use the unlock shortcut or both mouse buttons to return."))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if !edge.target.isEmpty {
+                Text("Enabling handoff here replaces the current device.").font(.caption)
+            }
+        }
+        .disabled(capture.isLocked)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            screens = NSScreen.screens
+        }
     }
 
     private var titleItem: some ToolbarContent {
