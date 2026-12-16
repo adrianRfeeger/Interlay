@@ -146,7 +146,14 @@ public struct MainWindowView: View {
                 .disabled(appModel.settingsTab != nil)
                 .accessibilityHidden(appModel.settingsTab != nil)
             if let tab = appModel.settingsTab {
-                SettingsView(viewModel: appModel.settingsModel, webAccess: appModel.webAccess, tab: Binding(get: { appModel.settingsTab ?? tab },
+                let displayTarget = appModel.selectedDevice.flatMap { device in
+                    VirtualDisplayManager.shared.supportsDisplay(device.id)
+                        ? VirtualDisplayManager.Target.paired(id: device.id, name: device.name) : nil
+                }
+                let mirrorDevice = appModel.selectedDevice.flatMap { device in
+                    device.status != .available && (device.deviceType == .phone || device.deviceType == .tablet) ? device : nil
+                }
+                SettingsView(displayTarget: displayTarget, mirrorDevice: mirrorDevice, viewModel: appModel.settingsModel, webAccess: appModel.webAccess, tab: Binding(get: { appModel.settingsTab ?? tab },
                                                                             set: { appModel.settingsTab = $0 }))
             }
         }
@@ -228,10 +235,13 @@ public struct MainWindowView: View {
     }
 
     private func deviceGroup(_ title: String, devices: [DeviceViewModel]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let devicesByName = Dictionary(grouping: devices, by: { $0.name.folding(options: .caseInsensitive, locale: .current) })
+        return VStack(alignment: .leading, spacing: 2) {
             sidebarHeading(title)
             ForEach(devices) { device in
                 let selected = device.id == appModel.selectedDeviceId
+                let nameKey = device.name.folding(options: .caseInsensitive, locale: .current)
+                let hasMatchingName = (devicesByName[nameKey]?.count ?? 0) > 1
                 Button {
                     appModel.selectedDeviceId = device.id
                     select(.overview)
@@ -249,11 +259,31 @@ public struct MainWindowView: View {
                                 ConnectionDot(connected: device.isConnected)
                                 Text(device.statusLine).font(.system(size: 10)).foregroundStyle(.secondary)
                             }
+                            if device.isConnected || hasMatchingName {
+                                HStack(spacing: 4) {
+                                    if device.isConnected {
+                                        Text(device.isViaBluetooth ? "Bluetooth" : device.isViaTailscale ? "Tailscale" : "LAN")
+                                            .accessibilityLabel(device.isViaBluetooth ? "Bluetooth" : device.isViaTailscale ? "Tailscale" : "Local network")
+                                    }
+                                    if device.isConnected && hasMatchingName {
+                                        Text(verbatim: "·").accessibilityHidden(true)
+                                    }
+                                    if hasMatchingName {
+                                        Text("ID \(String(device.id.suffix(8)))")
+                                            .monospacedDigit()
+                                            .fixedSize(horizontal: true, vertical: false)
+                                            .help(device.id)
+                                    }
+                                }
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                            }
                         }
                         Spacer(minLength: 0)
                         if selected { WorkspaceSelectionCheck() }
                     }
-                    .lineLimit(1).padding(.horizontal, 8).frame(height: 47)
+                    .lineLimit(1).padding(.horizontal, 8)
+                    .frame(height: device.isConnected || hasMatchingName ? 55 : 47)
                     .workspaceSelection(selected)
                     .contentShape(.rect)
                 }

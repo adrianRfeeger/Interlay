@@ -196,6 +196,10 @@ struct OfflineDeviceView: View {
         VStack(spacing: 18) {
             DeviceHero(type: device.deviceType, isActive: device.status != .offline)
 
+            if device.deviceType == .phone || device.deviceType == .tablet {
+                Button("Extend Mac Display over USB…") { appModel.settingsTab = .display }
+            }
+
             VStack(spacing: 6) {
                 Text(device.name)
                     .font(.title.bold())

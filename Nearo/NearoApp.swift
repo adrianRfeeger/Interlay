@@ -32,8 +32,20 @@ final class NearoAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let ready = PhoneFilesController.shared.prepareToQuit { sender.reply(toApplicationShouldTerminate: true) }
-        return ready ? .terminateNow : .terminateLater
+        let display = VirtualDisplayManager.shared
+        AndroidMirror.shared.stop()
+        let finish = {
+            Task {
+                await display.stopForQuit()
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        guard PhoneFilesController.shared.prepareToQuit(completion: { _ = finish() }) else {
+            return .terminateLater
+        }
+        guard display.isActive else { return .terminateNow }
+        _ = finish()
+        return .terminateLater
     }
 }
 
@@ -117,6 +129,13 @@ struct NearoApp: App {
 
     var body: some Scene {
         mainWindow
+        WindowGroup("Mirror Android Screen", id: "android-mirror", for: String.self) { $deviceID in
+            if let deviceID { AndroidMirrorWindow(deviceID: deviceID) }
+        }
+        .defaultSize(width: 800, height: 600)
+        .defaultLaunchBehavior(.suppressed)
+        .commandsRemoved()
+
         WindowGroup("Remote Input", id: "remote-input", for: String.self) { $deviceID in
             if let device = appModel.allDevices.first(where: { $0.id == deviceID }) {
                 RemoteInputView(device: device)

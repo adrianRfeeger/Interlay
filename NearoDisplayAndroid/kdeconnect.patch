@@ -1,0 +1,1891 @@
+diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+index 08fdc11..0b83242 100644
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -52,6 +52,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+     <uses-permission android:name="android.permission.SEND_SMS" />
+     <uses-permission android:name="android.permission.READ_SMS" />
+@@ -476,6 +477,21 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+                 <action android:name="android.service.controls.ControlsProviderService" />
+             </intent-filter>
+         </service>
++        <activity
++            android:name="org.kde.kdeconnect.plugins.display.DisplayActivity"
++            android:configChanges="orientation|screenSize|keyboardHidden"
++            android:screenOrientation="landscape" />
++
++        <activity android:name="org.kde.kdeconnect.plugins.display.MirrorControlActivity" android:exported="false" />
++        <service android:name="org.kde.kdeconnect.plugins.display.MirrorInputService"
++                 android:label="@string/nearo_control_title"
++                 android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
++            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
++            <meta-data android:name="android.accessibilityservice" android:resource="@xml/nearo_mirror_input" />
++        </service>
++        <activity android:name="org.kde.kdeconnect.plugins.display.MirrorConsentActivity" android:exported="false" />
++        <service android:name="org.kde.kdeconnect.plugins.display.MirrorService"
++                 android:exported="false" android:foregroundServiceType="mediaProjection" />
+     </application>
+
+ </manifest>
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
+new file mode 100644
+index 0000000..68d18e1
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
+@@ -0,0 +1,272 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.annotation.SuppressLint
++import android.os.Bundle
++import android.os.SystemClock
++import android.view.Gravity
++import android.view.MotionEvent
++import android.view.SurfaceHolder
++import android.view.SurfaceView
++import android.view.View
++import android.view.WindowManager
++import android.widget.Button
++import android.widget.FrameLayout
++import android.widget.LinearLayout
++import android.widget.Switch
++import android.widget.TextView
++import androidx.appcompat.app.AppCompatActivity
++import androidx.lifecycle.lifecycleScope
++import kotlinx.coroutines.launch
++import org.kde.kdeconnect.KdeConnect
++import androidx.core.view.WindowCompat
++import androidx.core.view.WindowInsetsCompat
++import androidx.core.view.WindowInsetsControllerCompat
++
++class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
++    private lateinit var surface: SurfaceView
++    private lateinit var status: TextView
++    private lateinit var viewport: FrameLayout
++    private lateinit var controls: LinearLayout
++    private lateinit var connectionBackground: View
++    private lateinit var reconnectButton: Button
++    private lateinit var endButton: Button
++    private lateinit var toggleControls: Button
++    private var plugin: DisplayPlugin? = null
++    private var offer: DisplayOffer? = null
++    private var receiver: DisplayClient? = null
++    private var generation = 0
++    private var width = 0
++    private var height = 0
++    private var touchEnabled = false
++    private var dragging = false
++    private var showedVideo = false
++    private var videoVisible = false
++    private var retryDeadline = 0L
++    private lateinit var touchSwitch: Switch
++
++    @SuppressLint("ClickableViewAccessibility", "UseSwitchCompatOrMaterialCode")
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        val root = FrameLayout(this).apply { setBackgroundColor(0xFF111111.toInt()) }
++        viewport = FrameLayout(this).apply { addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSurface() } }
++        root.addView(viewport, FrameLayout.LayoutParams(-1, -1))
++        surface = SurfaceView(this).apply {
++            holder.addCallback(this@DisplayActivity)
++            setOnTouchListener { view, event ->
++                if (!videoVisible || !touchEnabled || receiver == null) return@setOnTouchListener false
++                val action = when (event.actionMasked) {
++                    MotionEvent.ACTION_DOWN -> { dragging = true; 0 }
++                    MotionEvent.ACTION_MOVE -> if (dragging) 1 else return@setOnTouchListener false
++                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
++                        if (!dragging) return@setOnTouchListener false
++                        dragging = false
++                        2
++                    }
++                    else -> return@setOnTouchListener true
++                }
++                receiver?.sendTouch(action,
++                    (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f),
++                    (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f))
++                true
++            }
++        }
++        viewport.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
++
++        // Keep the Surface available for a new decoder while fully covering
++        // the last rendered frame outside an active stream.
++        connectionBackground = View(this).apply {
++            setBackgroundColor(0xFF111111.toInt())
++            isClickable = true
++            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
++        }
++        root.addView(connectionBackground, FrameLayout.LayoutParams(-1, -1))
++
++        controls = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(24, 20, 24, 20)
++            setBackgroundColor(0xE61A1A1A.toInt())
++        }
++        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 18f }
++        controls.addView(status)
++        touchSwitch = Switch(this).apply {
++            text = "Touch control"
++            setOnCheckedChangeListener { _, checked ->
++                if (!checked && dragging) receiver?.sendTouch(2, 0f, 0f)
++                dragging = false
++                touchEnabled = checked
++                offer?.let { getPreferences(MODE_PRIVATE).edit().putBoolean(touchKey(it), checked).apply() }
++            }
++        }
++        controls.addView(touchSwitch)
++        reconnectButton = Button(this).apply {
++            text = "Reconnect"
++            setOnClickListener {
++                retryDeadline = 0
++                connect()
++            }
++        }
++        controls.addView(reconnectButton)
++        endButton = Button(this).apply {
++            text = "Close"
++            setOnClickListener {
++                if (videoVisible) offer?.let { plugin?.disconnect(it.token) }
++                finish()
++            }
++        }
++        controls.addView(endButton)
++        root.addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
++
++        toggleControls = Button(this).apply {
++            text = "Display controls"
++            visibility = View.GONE
++            setOnClickListener {
++                controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
++            }
++        }
++        root.addView(toggleControls, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
++        setContentView(root)
++        WindowCompat.setDecorFitsSystemWindows(window, false)
++        WindowInsetsControllerCompat(window, surface).apply {
++            hide(WindowInsetsCompat.Type.systemBars())
++            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
++        }
++        val device = KdeConnect.getInstance().getDevice(intent.getStringExtra(EXTRA_DEVICE_ID))
++        plugin = device?.getPlugin<DisplayPlugin>()
++        val displayPlugin = plugin
++        if (displayPlugin == null) {
++            showOptions("Connect to Nearo on your Mac first.")
++            return
++        }
++        showOptions("Choose Extend Mac Display in Nearo on your Mac.")
++        lifecycleScope.launch {
++            displayPlugin.offer.collect { newOffer ->
++                if (offer == newOffer) return@collect
++                showedVideo = false
++                retryDeadline = 0
++                offer = newOffer
++                restoreTouch()
++                if (newOffer == null) {
++                    stopReceiver()
++                    showOptions("Choose Extend Mac Display in Nearo on your Mac.")
++                } else {
++                    connect()
++                }
++            }
++        }
++        displayPlugin.requestOffer()
++    }
++
++    companion object {
++        const val EXTRA_DEVICE_ID = "device_id"
++    }
++
++    private fun connect() {
++        val currentOffer = offer ?: return
++        if (!surface.holder.surface.isValid) return
++        stopReceiver()
++        val attempt = generation
++        showOptions(
++            if (retryDeadline == 0L) "Connecting to your Mac…" else "Reconnecting over Wi-Fi…",
++            reconnecting = true
++        )
++        receiver = DisplayClient(currentOffer, surface.holder.surface,
++            onSize = { w, h -> runOnUiThread {
++                if (attempt == generation) {
++                    dragging = false
++                    width = w
++                    height = h
++                    fitSurface()
++                }
++            } },
++            onFrame = { runOnUiThread {
++                if (attempt == generation) {
++                    showedVideo = true
++                    retryDeadline = 0
++                    showVideo(if (currentOffer.host == "127.0.0.1") "USB" else "Wi-Fi")
++                }
++            } },
++            onDisconnect = { message, mayReconnect -> runOnUiThread {
++                if (attempt == generation && !isFinishing) {
++                    receiver = null
++                    val now = SystemClock.elapsedRealtime()
++                    if (mayReconnect && currentOffer.host != "127.0.0.1" && showedVideo && retryDeadline == 0L) {
++                        retryDeadline = now + 38_000
++                    }
++                    if (mayReconnect && now < retryDeadline && currentOffer == offer) {
++                        showOptions("Reconnecting over Wi-Fi…", reconnecting = true)
++                        surface.postDelayed({
++                            if (attempt == generation && !isFinishing && currentOffer == offer) {
++                                connect()
++                            }
++                        }, 1200)
++                    } else {
++                        showOptions("Disconnected. $message")
++                    }
++                }
++            } }).also { it.start() }
++    }
++
++    private fun showOptions(message: String, reconnecting: Boolean = false) {
++        videoVisible = false
++        dragging = false
++        connectionBackground.visibility = View.VISIBLE
++        controls.visibility = View.VISIBLE
++        toggleControls.visibility = View.GONE
++        status.text = message
++        reconnectButton.isEnabled = offer != null && !reconnecting
++        endButton.text = "Close"
++        if (reconnecting) {
++            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        } else {
++            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        }
++    }
++
++    private fun showVideo(transport: String) {
++        val wasVisible = videoVisible
++        videoVisible = true
++        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        connectionBackground.visibility = View.GONE
++        if (!wasVisible) controls.visibility = View.GONE
++        toggleControls.visibility = View.VISIBLE
++        status.text = "Connected over $transport"
++        reconnectButton.isEnabled = true
++        endButton.text = "Disconnect"
++    }
++
++    private fun touchKey(current: DisplayOffer) =
++        "touch:" + current.fingerprint.replace(":", "").lowercase()
++
++    private fun restoreTouch() {
++        touchSwitch.isChecked = offer?.let { getPreferences(MODE_PRIVATE).getBoolean(touchKey(it), false) } ?: false
++    }
++
++    private fun fitSurface() {
++        if (width <= 0 || height <= 0 || viewport.width <= 0 || viewport.height <= 0) return
++        val scale = minOf(viewport.width.toFloat() / width, viewport.height.toFloat() / height)
++        val w = (width * scale).toInt()
++        val h = (height * scale).toInt()
++        if (surface.layoutParams.width != w || surface.layoutParams.height != h) {
++            surface.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
++        }
++    }
++
++    override fun surfaceCreated(holder: SurfaceHolder) = connect()
++    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
++    override fun surfaceDestroyed(holder: SurfaceHolder) {
++        stopReceiver()
++        showOptions(if (offer == null) "Choose Extend Mac Display in Nearo on your Mac." else "Display paused.")
++    }
++
++    private fun stopReceiver() {
++        generation += 1
++        dragging = false
++        receiver?.stop()
++        receiver = null
++    }
++
++    override fun onDestroy() {
++        stopReceiver()
++        super.onDestroy()
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayClient.kt b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayClient.kt
+new file mode 100644
+index 0000000..85dfdc9
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayClient.kt
+@@ -0,0 +1,408 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.os.Build
++import android.os.Handler
++import android.os.Looper
++import android.media.AudioAttributes
++import android.media.AudioFormat
++import android.media.AudioTrack
++import android.media.MediaCodec
++import android.media.MediaCodecList
++import android.media.MediaCodecInfo
++import android.media.MediaFormat
++import android.view.Surface
++import java.io.BufferedInputStream
++import java.io.DataInputStream
++import java.io.DataOutputStream
++import java.io.IOException
++import java.io.EOFException
++import java.net.InetSocketAddress
++import java.net.Socket
++import java.net.SocketException
++import java.net.SocketTimeoutException
++import java.security.MessageDigest
++import java.security.cert.CertificateException
++import java.security.cert.X509Certificate
++import java.util.concurrent.ArrayBlockingQueue
++import java.util.concurrent.ThreadPoolExecutor
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicInteger
++import java.util.concurrent.atomic.AtomicReference
++import javax.net.ssl.SSLContext
++import javax.net.ssl.SSLException
++import javax.net.ssl.SSLHandshakeException
++import javax.net.ssl.SSLSocket
++import javax.net.ssl.X509TrustManager
++
++internal data class DisplayOffer(val host: String, val port: Int, val fingerprint: String, val token: String) {
++    fun isValid(): Boolean = host.isNotBlank() && port in 1..65535 &&
++        fingerprint.replace(":", "").matches(Regex("[0-9a-fA-F]{64}")) &&
++        token.matches(Regex("[0-9a-f]{64}"))
++}
++
++internal class DisplayClient(
++    private val offer: DisplayOffer,
++    private val surface: Surface,
++    private val onSize: (Int, Int) -> Unit,
++    private val onFrame: () -> Unit,
++    private val onDisconnect: (String, Boolean) -> Unit
++) {
++    private val closed = AtomicBoolean()
++    private val touchExecutor = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(16))
++    @Volatile private var socket: Socket? = null
++    @Volatile private var output: DataOutputStream? = null
++
++    private val videoReady = AtomicBoolean()
++    private val mainHandler = Handler(Looper.getMainLooper())
++    private val coalescedFrames = AtomicInteger()
++    private var presentations = 0
++    private var lastPresentation = 0L
++    private var longestGap = 0L
++    private var reportStart = 0L
++
++    // Read and update presentation timings on the same handler as MediaCodec callbacks.
++    private val report = object : Runnable {
++        override fun run() {
++            if (closed.get()) return
++            val now = System.nanoTime()
++            val fpsMillis = (presentations * 1_000_000_000_000L / (now - reportStart).coerceAtLeast(1)).coerceIn(0L, 120_000L)
++            val gap = (longestGap / 1_000_000).coerceAtMost(65535).toInt()
++            val drops = coalescedFrames.getAndSet(0).coerceAtMost(65535)
++            presentations = 0
++            longestGap = 0
++            reportStart = now
++            val out = output
++            if (out != null) {
++                try {
++                    touchExecutor.execute {
++                        try {
++                            out.writeInt(10)
++                            out.writeByte(4)
++                            out.writeInt(fpsMillis.toInt())
++                            out.writeShort(gap)
++                            out.writeShort(drops)
++                            out.writeByte(0)
++                            out.flush()
++                        } catch (_: IOException) {
++                            runCatching { socket?.close() }
++                        }
++                    }
++                } catch (_: java.util.concurrent.RejectedExecutionException) {
++                    // Reports can be skipped when touch traffic fills the queue.
++                }
++            }
++            mainHandler.postDelayed(this, 1000)
++        }
++    }
++
++    fun start() {
++        Thread {
++            var decoder: Decoder? = null
++            val outputFailure = AtomicReference<Exception>()
++            var failure = "The display disconnected."
++            var mayReconnect = false
++            try {
++                require(offer.isValid())
++                val raw = Socket()
++                socket = raw
++                if (closed.get()) return@Thread
++                raw.tcpNoDelay = true
++                raw.soTimeout = 8000
++                raw.connect(InetSocketAddress(offer.host, offer.port), 5000)
++                val tls = pinnedContext().socketFactory.createSocket(raw, offer.host, offer.port, true) as SSLSocket
++                tls.use { stream ->
++                    if (Build.VERSION.SDK_INT >= 29) {
++                        val parameters = stream.sslParameters
++                        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
++                        val hasHevc = codecs.codecInfos.any { codec ->
++                            !codec.isEncoder && codec.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) }
++                        }
++                        parameters.applicationProtocols = if (hasHevc) {
++                            arrayOf("nearo-display-hevc/2", "nearo-display-resize/2", "nearo-display-hevc/1", "nearo-display-resize/1")
++                        } else {
++                            arrayOf("nearo-display-resize/2", "nearo-display-resize/1")
++                        }
++                        stream.sslParameters = parameters
++                    }
++                    stream.startHandshake()
++                    val protocolName = if (Build.VERSION.SDK_INT >= 29) stream.applicationProtocol.orEmpty() else ""
++                    val supportsReports = protocolName == "nearo-display-hevc/2" || protocolName == "nearo-display-resize/2"
++                    val mimeType = if (protocolName == "nearo-display-hevc/1" || protocolName == "nearo-display-hevc/2") {
++                        MediaFormat.MIMETYPE_VIDEO_HEVC
++                    } else {
++                        MediaFormat.MIMETYPE_VIDEO_AVC
++                    }
++                    val out = DataOutputStream(stream.outputStream)
++                    out.write(offer.token.toByteArray(Charsets.US_ASCII))
++                    out.flush()
++                    val input = DataInputStream(BufferedInputStream(stream.inputStream, 128 * 1024))
++                    fun openDecoder(): Decoder {
++                        val width = input.readInt()
++                        val height = input.readInt()
++                        if (width !in 1..4096 || height !in 1..4096) throw IOException("Invalid display size.")
++                        onSize(width, height)
++                        return Decoder(width, height, mimeType, supportsReports) { error ->
++                            outputFailure.set(error)
++                            try { raw.close() } catch (_: IOException) {}
++                        }
++                    }
++                    decoder = openDecoder()
++                    output = out
++                    stream.soTimeout = if (supportsReports) 5500 else 0
++                    if (supportsReports) {
++                        mainHandler.post {
++                            if (!closed.get()) {
++                                reportStart = System.nanoTime()
++                                mainHandler.postDelayed(report, 1000)
++                            }
++                        }
++                    }
++                    var audioTrack: AudioTrack? = null
++
++                    try {
++                    while (!closed.get()) {
++                        val length = input.readInt()
++                        if (length !in 1..(8 * 1024 * 1024)) throw IOException("Invalid display packet length.")
++                        when (input.readUnsignedByte()) {
++                            1 -> {
++                                if (length < 10) throw IOException("Invalid video frame.")
++                                val timestamp = input.readLong()
++                                val frame = ByteArray(length - 9)
++                                input.readFully(frame)
++                                decoder?.submit(frame, timestamp)
++                            }
++                            2 -> {
++                                val pcm = ByteArray(length - 1)
++                                input.readFully(pcm)
++                                val track = audioTrack ?: AudioTrack.Builder()
++                                    .setAudioAttributes(
++                                        AudioAttributes.Builder()
++                                            .setUsage(AudioAttributes.USAGE_MEDIA)
++                                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
++                                            .build()
++                                    )
++                                    .setAudioFormat(
++                                        AudioFormat.Builder()
++                                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
++                                            .setSampleRate(48_000)
++                                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
++                                            .build()
++                                    )
++                                    .setBufferSizeInBytes(
++                                        maxOf(
++                                            AudioTrack.getMinBufferSize(
++                                                48_000,
++                                                AudioFormat.CHANNEL_OUT_STEREO,
++                                                AudioFormat.ENCODING_PCM_16BIT
++                                            ) * 2,
++                                            pcm.size
++                                        )
++                                    )
++                                    .setTransferMode(AudioTrack.MODE_STREAM)
++                                    .build()
++                                    .also {
++                                        it.play()
++                                        audioTrack = it
++                                    }
++                                track.write(pcm, 0, pcm.size, AudioTrack.WRITE_NON_BLOCKING)
++                            }
++                            3 -> {
++                                if (length != 9) throw IOException("Invalid display configuration.")
++                                decoder?.close()
++                                videoReady.set(false)
++                                decoder = null
++                                decoder = openDecoder()
++                            }
++                            5 -> {
++                                if (!supportsReports || length != 1) throw IOException("Invalid stop message.")
++                                failure = "The Mac ended the display session."
++                                break
++                            }
++                            6 -> if (!supportsReports || length != 1) throw IOException("Invalid heartbeat.")
++                            else -> throw IOException("Unsupported display packet.")
++                        }
++                    }
++                    } finally {
++                        try { audioTrack?.stop() } catch (_: Exception) {}
++                        try { audioTrack?.release() } catch (_: Exception) {}
++                    }
++                }
++            } catch (error: Exception) {
++                val cause = outputFailure.get() ?: error
++                failure = cause.localizedMessage ?: failure
++                mayReconnect = cause is EOFException || cause is SocketTimeoutException || cause is SocketException ||
++                    (cause is SSLException && cause !is SSLHandshakeException)
++            } finally {
++                decoder?.close()
++                val notify = !closed.get()
++                stop()
++                if (notify) onDisconnect(failure, mayReconnect)
++            }
++        }.start()
++    }
++
++    private inner class Decoder(width: Int, height: Int, mimeType: String, supportsReports: Boolean, onError: (Exception) -> Unit) {
++        private val done = AtomicBoolean()
++        private val presentedFrame = AtomicBoolean()
++        private val codec: MediaCodec
++        private val drainThread: Thread
++
++        init {
++            val format = MediaFormat.createVideoFormat(mimeType, width, height)
++            val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format)
++                ?: throw IOException("This device cannot decode ${width} × ${height}. Choose a lower resolution on your Mac.")
++            codec = MediaCodec.createByCodecName(name)
++            try {
++                if (Build.VERSION.SDK_INT >= 30 &&
++                    codec.codecInfo.getCapabilitiesForType(mimeType)
++                        .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)) {
++                    format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
++                }
++                codec.configure(format, surface, null, 0)
++                codec.setOnFrameRenderedListener({ _, _, nanoTime ->
++                    if (!closed.get() && !done.get()) {
++                        if (supportsReports) {
++                            presentations += 1
++                            if (lastPresentation != 0L && nanoTime > lastPresentation &&
++                                nanoTime - lastPresentation < 1_000_000_000) {
++                                longestGap = maxOf(longestGap, nanoTime - lastPresentation)
++                            }
++                            lastPresentation = nanoTime
++                        }
++                        // Do not reveal the surface until this decoder has
++                        // actually rendered a frame from the new connection.
++                        if (presentedFrame.compareAndSet(false, true)) {
++                            videoReady.set(true)
++                            onFrame()
++                        }
++                    }
++                }, mainHandler)
++                codec.start()
++            } catch (error: Exception) {
++                try { codec.release() } catch (_: Exception) {}
++                throw error
++            }
++
++            // Drain independently of network reads so a static desktop still renders.
++            drainThread = Thread({
++                val info = MediaCodec.BufferInfo()
++                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
++                try {
++                    while (!closed.get() && !done.get()) {
++                        drain(codec, info, 10_000)
++                        if (!presentedFrame.get() && System.nanoTime() >= deadline) {
++                            throw IOException("The Mac did not send a decodable video frame.")
++                        }
++                    }
++                } catch (error: Exception) {
++                    if (done.compareAndSet(false, true) && !closed.get()) onError(error)
++                }
++            }, "Nearo video output").apply { start() }
++        }
++
++        fun submit(frame: ByteArray, timestamp: Long) {
++            var index = codec.dequeueInputBuffer(10_000)
++            while (index < 0 && !closed.get() && !done.get()) {
++                index = codec.dequeueInputBuffer(10_000)
++            }
++            if (closed.get()) return
++            if (done.get()) throw IOException("The display decoder stopped.")
++            val buffer = codec.getInputBuffer(index) ?: throw IOException("No video buffer.")
++            if (buffer.remaining() < frame.size) throw IOException("Video frame is too large.")
++            buffer.put(frame)
++            codec.queueInputBuffer(index, 0, frame.size, timestamp, 0)
++        }
++
++        fun close() {
++            done.set(true)
++            drainThread.join()
++            try { codec.stop() } catch (_: Exception) {}
++            try { codec.release() } catch (_: Exception) {}
++        }
++    }
++
++    private fun drain(codec: MediaCodec, info: MediaCodec.BufferInfo, waitMicros: Long) {
++        var latest = -1
++        var index = codec.dequeueOutputBuffer(info, waitMicros)
++        while (index >= 0 || index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
++            if (index >= 0) {
++                // Present the newest available frame instead of displaying bursts of stale frames.
++                if (latest >= 0) {
++                    codec.releaseOutputBuffer(latest, false)
++                    coalescedFrames.incrementAndGet()
++                }
++                latest = index
++            }
++            index = codec.dequeueOutputBuffer(info, 0)
++        }
++        if (latest >= 0) codec.releaseOutputBuffer(latest, true)
++    }
++
++    fun sendTouch(action: Int, x: Float, y: Float) {
++        if (!videoReady.get()) return
++        val out = output ?: return
++        val send = Runnable {
++            try {
++                out.writeInt(10)
++                out.writeByte(2)
++                out.writeByte(action)
++                out.writeFloat(x)
++                out.writeFloat(y)
++                out.flush()
++            } catch (_: IOException) {
++                runCatching { socket?.close() }
++            }
++        }
++        try {
++            touchExecutor.execute(send)
++        } catch (_: java.util.concurrent.RejectedExecutionException) {
++            // A saturated queue may drop motion, but should never leave a drag pressed.
++            if (action != 1) runCatching { socket?.close() }
++        }
++    }
++
++    fun disconnect() {
++        val out = output ?: return stop()
++        try {
++            touchExecutor.execute {
++                try {
++                    out.writeInt(10)
++                    out.writeByte(3)
++                    out.write(ByteArray(9))
++                    out.flush()
++                } catch (_: IOException) {
++                } finally {
++                    stop()
++                }
++            }
++        } catch (_: java.util.concurrent.RejectedExecutionException) {
++            stop()
++        }
++    }
++
++    fun stop() {
++        closed.set(true)
++        mainHandler.removeCallbacks(report)
++        output = null
++        touchExecutor.shutdownNow()
++        runCatching { socket?.close() }
++    }
++
++    private fun pinnedContext(): SSLContext = SSLContext.getInstance("TLS").apply {
++        val expected = offer.fingerprint.replace(":", "").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
++        init(null, arrayOf<X509TrustManager>(object : X509TrustManager {
++            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
++            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
++                throw CertificateException("Unexpected client certificate.")
++            }
++
++            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
++                val leaf = chain.firstOrNull() ?: throw CertificateException("Missing Mac certificate.")
++                leaf.checkValidity()
++                val actual = MessageDigest.getInstance("SHA-256").digest(leaf.encoded)
++                if (!MessageDigest.isEqual(actual, expected)) throw CertificateException("The Mac certificate changed.")
++            }
++        }), null)
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayPlugin.kt
+new file mode 100644
+index 0000000..a167cfd
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayPlugin.kt
+@@ -0,0 +1,77 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.app.Activity
++import android.content.Intent
++import java.security.MessageDigest
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import org.kde.kdeconnect.NetworkPacket
++import org.kde.kdeconnect.plugins.Plugin
++import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
++import org.kde.kdeconnect_tp.R
++
++@LoadablePlugin
++class DisplayPlugin : Plugin() {
++    private val currentOffer = MutableStateFlow<DisplayOffer?>(null)
++    internal val offer = currentOffer.asStateFlow()
++
++    override val displayName: String
++        get() = context.getString(R.string.nearo_display_action)
++
++    override val description: String
++        get() = context.getString(R.string.nearo_display_description)
++
++    override val supportedPacketTypes: Array<String>
++        get() = arrayOf(PACKET_TYPE)
++
++    override val outgoingPacketTypes: Array<String>
++        get() = arrayOf(PACKET_TYPE)
++
++    override fun getUiButtons(): List<PluginUiButton> = listOf(
++        PluginUiButton(displayName, R.drawable.ic_presenter_24dp) { parent: Activity ->
++            parent.startActivity(Intent(parent, DisplayActivity::class.java).apply {
++                putExtra(DisplayActivity.EXTRA_DEVICE_ID, device.deviceId)
++            })
++        }
++    )
++
++    internal fun requestOffer() {
++        if (device.isPaired) {
++            device.sendPacket(NetworkPacket(PACKET_TYPE).apply { this["action"] = "request" })
++        }
++    }
++
++    internal fun disconnect(token: String) {
++        if (currentOffer.value?.token != token) return
++        currentOffer.value = null
++        device.sendPacket(NetworkPacket(PACKET_TYPE).apply {
++            this["action"] = "disconnect"
++            this["token"] = token
++        })
++    }
++
++    override fun onPacketReceived(np: NetworkPacket): Boolean {
++        if (!device.isPaired) return false
++        val token = np.getString("token")
++        when (np.getString("action")) {
++            "offer" -> {
++                val fingerprint = MessageDigest.getInstance("SHA-256").digest(device.certificate.encoded)
++                    .joinToString("") { "%02x".format(it) }
++                val offer = DisplayOffer(np.getString("host"), np.getInt("port", 0), fingerprint, token)
++                if (!offer.isValid()) return false
++                currentOffer.value = offer
++            }
++            "stop" -> if (currentOffer.value?.token == token) currentOffer.value = null
++            else -> return false
++        }
++        return true
++    }
++
++    override fun onDestroy() {
++        currentOffer.value = null
++    }
++
++    companion object {
++        const val PACKET_TYPE = "kdeconnect.nearo.display"
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/MirrorConsentActivity.kt b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorConsentActivity.kt
+new file mode 100644
+index 0000000..77dc3cb
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorConsentActivity.kt
+@@ -0,0 +1,49 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.app.Activity
++import android.content.Intent
++import android.media.projection.MediaProjectionConfig
++import android.media.projection.MediaProjectionManager
++import android.os.Build
++import android.os.Bundle
++import androidx.core.content.ContextCompat
++import org.kde.kdeconnect.KdeConnect
++
++@Suppress("DEPRECATION")
++class MirrorConsentActivity : Activity() {
++    private val plugin get() = KdeConnect.getInstance().getDevicePlugin<MirrorPlugin>(intent.getStringExtra("device"))
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        val token = intent.getStringExtra("token")
++        if (token == null || plugin?.token != token || MirrorService.isCapturing(token)) {
++            finish()
++            return
++        }
++        if (savedInstanceState == null) {
++            val manager = getSystemService(MediaProjectionManager::class.java)
++            val permission = if (Build.VERSION.SDK_INT >= 34) {
++                manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
++            } else manager.createScreenCaptureIntent()
++            startActivityForResult(permission, 1)
++        }
++    }
++
++    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
++        super.onActivityResult(requestCode, resultCode, data)
++        val token = intent.getStringExtra("token")
++        val owner = plugin
++        if (token != null && owner?.token == token) {
++            if (resultCode == RESULT_OK && data != null) {
++                val service = Intent(this, MirrorService::class.java).apply {
++                    putExtra("device", intent.getStringExtra("device"))
++                    putExtra("token", token)
++                    putExtra("consent", data)
++                }
++                runCatching { ContextCompat.startForegroundService(this, service) }
++                    .onFailure { owner.end(token, "failed") }
++            } else owner.end(token, "denied")
++        }
++        finish()
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/MirrorControl.kt b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorControl.kt
+new file mode 100644
+index 0000000..20b9ddb
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorControl.kt
+@@ -0,0 +1,143 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.app.KeyguardManager
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
++import android.graphics.PointF
++import android.os.Build
++import android.os.Handler
++import android.os.Looper
++import android.os.SystemClock
++import java.util.UUID
++import org.kde.kdeconnect.NetworkPacket
++import org.kde.kdeconnect_tp.R
++
++internal class MirrorControl(private val context: Context, private val plugin: MirrorPlugin) {
++    private val main = Handler(Looper.getMainLooper())
++    private var pending: String? = null
++    val pendingRequest: String? get() = pending
++    private var approved: String? = null
++    private var lastGesture = 0L
++    var alwaysAllow: Boolean
++        get() = preferences(context).getString(plugin.device.deviceId, null) == fingerprint
++        set(allowed) {
++            preferences(context).edit().apply {
++                if (allowed) putString(plugin.device.deviceId, fingerprint)
++                else remove(plugin.device.deviceId)
++            }.apply()
++        }
++
++    private val fingerprint
++        get() = java.security.MessageDigest.getInstance("SHA-256").digest(plugin.device.certificate.encoded)
++            .joinToString("") { "%02x".format(it) }
++
++    fun isPending(id: String): Boolean = pending == id && canControl()
++
++    fun intent(id: String? = null) = Intent(context, MirrorControlActivity::class.java)
++        .putExtra("device", plugin.device.deviceId).putExtra("request", id)
++
++    fun request(id: String) {
++        stop()
++        if (runCatching { UUID.fromString(id) }.isFailure) return
++        if (!canControl()) {
++            reply("control-denied", id)
++            return
++        }
++        pending = id
++        if (alwaysAllow && MirrorInputService.active != null) {
++            approve(id, persist = false)
++            return
++        }
++        val notificationID = id.hashCode()
++        val launch = PendingIntent.getActivity(context, notificationID, intent(id),
++            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
++        val message = MirrorPlugin.notification(context)
++            .setSmallIcon(R.drawable.ic_presenter_24dp)
++            .setContentTitle(context.getString(R.string.nearo_control_title))
++            .setContentText(context.getString(R.string.nearo_control_request, plugin.device.name))
++            .setContentIntent(launch).setAutoCancel(true).build()
++        try {
++            MirrorPlugin.notifications(context).notify(notificationID, message)
++        } catch (_: SecurityException) {
++            // The pending request can also be opened from the paired device's menu.
++        }
++        main.postDelayed({ if (pending == id) deny(id) }, 60_000)
++    }
++
++    fun approve(id: String, persist: Boolean) {
++        if (!isPending(id) || MirrorInputService.active == null) return
++        if (persist) alwaysAllow = true
++        cancelNotice()
++        pending = null
++        approved = id
++        reply("control-approved", id)
++    }
++
++    fun deny(id: String) {
++        if (pending != id) return
++        stop()
++        reply("control-denied", id)
++    }
++
++    fun stop() {
++        val previous = approved
++        cancelNotice()
++        pending = null
++        approved = null
++        if (previous != null) {
++            MirrorInputService.active?.endInput()
++            reply("control-ended", previous)
++        }
++    }
++
++    fun handle(id: String, packet: NetworkPacket) {
++        if (approved != id || !canControl()) return
++        val service = MirrorInputService.active ?: run { stop(); return }
++        when (packet.getString("kind")) {
++            "gesture" -> {
++                val now = SystemClock.elapsedRealtime()
++                if (now - lastGesture < 12) return
++                lastGesture = now
++                val coordinates = packet.getString("points")
++                if (coordinates.length > 1600) return
++                val raw = coordinates.split(';', limit = 65)
++                if (raw.size > 64) return
++                val points = raw.map { value ->
++                    val xy = value.split(',', limit = 2)
++                    val x = xy.getOrNull(0)?.toFloatOrNull() ?: return
++                    val y = xy.getOrNull(1)?.toFloatOrNull() ?: return
++                    if (x !in 0f..1f || y !in 0f..1f) return
++                    PointF(x, y)
++                }
++                service.gesture(points, packet.getInt("duration", 48).toLong())
++            }
++            "text" -> service.text(packet.getString("text"), delete = false)
++            "delete" -> service.text("", delete = true)
++            "edit" -> service.edit(packet.getString("key"))
++            "navigation" -> service.navigation(packet.getString("key"))
++        }
++    }
++
++    private fun canControl(): Boolean {
++        val token = plugin.token ?: return false
++        return Build.VERSION.SDK_INT >= 24 && plugin.device.isPaired && plugin.device.isReachable &&
++            MirrorService.canControl(token) && !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
++    }
++
++    private fun cancelNotice() {
++        pending?.let { MirrorPlugin.notifications(context).cancel(it.hashCode()) }
++    }
++
++    private fun reply(action: String, id: String) {
++        val token = plugin.token ?: return
++        plugin.send(token, action, mapOf("control" to id))
++    }
++
++    companion object {
++        private fun preferences(context: Context) = context.getSharedPreferences("nearo_mirror_control", Context.MODE_PRIVATE)
++        fun forget(context: Context, deviceID: String) {
++            preferences(context).edit().remove(deviceID).apply()
++        }
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/MirrorControlActivity.kt b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorControlActivity.kt
+new file mode 100644
+index 0000000..ae00d5a
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorControlActivity.kt
+@@ -0,0 +1,73 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.app.Activity
++import android.app.AlertDialog
++import android.content.Intent
++import android.os.Bundle
++import android.provider.Settings
++import org.kde.kdeconnect.KdeConnect
++import org.kde.kdeconnect_tp.R
++
++class MirrorControlActivity : Activity() {
++    private var dialog: AlertDialog? = null
++
++    override fun onResume() {
++        super.onResume()
++        val plugin = KdeConnect.getInstance().getDevicePlugin<MirrorPlugin>(intent.getStringExtra("device"))
++        if (plugin == null || !plugin.device.isPaired) {
++            finish()
++            return
++        }
++        val control = plugin.control
++        val request = intent.getStringExtra("request") ?: control.pendingRequest
++        val pending = request?.takeIf(control::isPending)
++        dialog?.dismiss()
++        val builder = AlertDialog.Builder(this).setTitle(R.string.nearo_control_title)
++            .setOnCancelListener { pending?.let(control::deny); finish() }
++        if (pending == null) {
++            builder.setMessage(getString(
++                if (control.alwaysAllow) R.string.nearo_control_always_status else R.string.nearo_control_ask_status,
++                plugin.device.name
++            ))
++            builder.setPositiveButton(R.string.nearo_control_done) { _, _ -> finish() }
++            builder.setNeutralButton(R.string.nearo_control_ask) { _, _ ->
++                control.alwaysAllow = false
++                control.stop()
++                finish()
++            }
++            builder.setNegativeButton(R.string.nearo_control_stop) { _, _ ->
++                control.stop()
++                finish()
++            }
++        } else if (MirrorInputService.active == null) {
++            builder.setMessage(R.string.nearo_control_enable_message)
++            builder.setPositiveButton(R.string.nearo_control_open_accessibility) { _, _ ->
++                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
++            }
++            builder.setNegativeButton(R.string.nearo_control_deny) { _, _ ->
++                control.deny(pending)
++                finish()
++            }
++        } else {
++            builder.setMessage(getString(R.string.nearo_control_request, plugin.device.name))
++            builder.setPositiveButton(R.string.nearo_control_once) { _, _ ->
++                control.approve(pending, persist = false)
++                finish()
++            }
++            builder.setNeutralButton(R.string.nearo_control_always) { _, _ ->
++                control.approve(pending, persist = true)
++                finish()
++            }
++            builder.setNegativeButton(R.string.nearo_control_deny) { _, _ ->
++                control.deny(pending)
++                finish()
++            }
++        }
++        dialog = builder.show()
++    }
++
++    override fun onDestroy() {
++        dialog?.dismiss()
++        super.onDestroy()
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/MirrorEncoder.kt b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorEncoder.kt
+new file mode 100644
+index 0000000..9f0b8f7
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorEncoder.kt
+@@ -0,0 +1,108 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.media.MediaCodec
++import android.media.MediaCodecInfo
++import android.media.MediaCodecList
++import android.media.MediaFormat
++import android.os.Build
++import android.os.Bundle
++import android.view.Surface
++import java.io.ByteArrayOutputStream
++
++internal class MirrorEncoder private constructor(
++    val codec: String,
++    private val encoder: MediaCodec,
++    val surface: Surface,
++) {
++    private val info = MediaCodec.BufferInfo()
++    private var config = byteArrayOf()
++
++    fun drain(consume: (ByteArray, ByteArray?, Boolean) -> Unit) {
++        repeat(8) {
++            when (val index = encoder.dequeueOutputBuffer(info, 0)) {
++                MediaCodec.INFO_TRY_AGAIN_LATER -> return
++                MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
++                    val format = encoder.outputFormat
++                    val output = ByteArrayOutputStream()
++                    for (part in listOf("csd-0", "csd-1", "csd-2")) {
++                        val buffer = format.getByteBuffer(part)?.duplicate() ?: continue
++                        val bytes = ByteArray(buffer.remaining())
++                        buffer.get(bytes)
++                        output.write(bytes)
++                    }
++                    config = output.toByteArray()
++                }
++                else -> if (index >= 0) {
++                    try {
++                        val buffer = encoder.getOutputBuffer(index)
++                        if (buffer != null && info.size in 1..500_000) {
++                            buffer.position(info.offset)
++                            buffer.limit(info.offset + info.size)
++                            val bytes = ByteArray(info.size)
++                            buffer.get(bytes)
++                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
++                                config = bytes
++                            } else {
++                                val keyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
++                                consume(bytes, config.takeIf { keyframe && it.isNotEmpty() }, keyframe)
++                            }
++                        }
++                    } finally {
++                        encoder.releaseOutputBuffer(index, false)
++                    }
++                }
++            }
++        }
++    }
++
++    fun requestKeyframe() {
++        runCatching {
++            encoder.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
++        }
++    }
++
++    fun close() {
++        runCatching { encoder.stop() }
++        encoder.release()
++        surface.release()
++    }
++
++    companion object {
++        fun open(width: Int, height: Int, options: MirrorPlugin.VideoOptions): MirrorEncoder? {
++            val types = if (options.codec == "h264") listOf("h264") else listOf("hevc", "h264")
++            val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
++            for (codec in types) {
++                val mime = if (codec == "hevc") MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
++                for (info in codecs) {
++                    if (!info.isEncoder || !info.supportedTypes.any { it.equals(mime, true) }) continue
++                    if (Build.VERSION.SDK_INT >= 29 && !info.isHardwareAccelerated) continue
++                    if (Build.VERSION.SDK_INT < 29 && info.name.startsWith("OMX.google.")) continue
++                    val format = MediaFormat.createVideoFormat(mime, width, height).apply {
++                        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
++                        setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
++                        setInteger(MediaFormat.KEY_FRAME_RATE, options.fps)
++                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
++                        setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
++                        if (Build.VERSION.SDK_INT >= 29) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, options.fps.toFloat())
++                        if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
++                    }
++                    var encoder: MediaCodec? = null
++                    var surface: Surface? = null
++                    try {
++                        encoder = MediaCodec.createByCodecName(info.name)
++                        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
++                        surface = encoder.createInputSurface()
++                        encoder.start()
++                        android.util.Log.i("NearoMirror", "Hardware encoder ${info.name}: ${width}x${height} at ${options.fps} fps")
++                        return MirrorEncoder(codec, encoder, surface)
++                    } catch (error: RuntimeException) {
++                        android.util.Log.w("NearoMirror", "Could not start ${info.name}", error)
++                        runCatching { encoder?.release() }
++                        surface?.release()
++                    }
++                }
++            }
++            return null
++        }
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/MirrorInputService.kt b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorInputService.kt
+new file mode 100644
+index 0000000..478dfdd
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorInputService.kt
+@@ -0,0 +1,157 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.accessibilityservice.AccessibilityService
++import android.accessibilityservice.GestureDescription
++import android.app.KeyguardManager
++import android.graphics.Path
++import android.graphics.PointF
++import android.os.Build
++import android.os.Bundle
++import android.view.accessibility.AccessibilityEvent
++import android.view.accessibility.AccessibilityNodeInfo
++
++class MirrorInputService : AccessibilityService() {
++    private var gestureInFlight = false
++    private var generation = 0
++
++    override fun onServiceConnected() {
++        super.onServiceConnected()
++        active = this
++    }
++
++    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
++    override fun onInterrupt() = endInput()
++
++    override fun onDestroy() {
++        endInput()
++        if (active === this) active = null
++        super.onDestroy()
++    }
++
++    internal fun endInput() {
++        generation++
++        gestureInFlight = false
++    }
++
++    private fun inputAllowed(): Boolean {
++        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
++        return isAllowedPackage(rootInActiveWindow?.packageName)
++    }
++
++    private fun isAllowedPackage(name: CharSequence?): Boolean {
++        val packageID = name?.toString() ?: return false
++        return packageID !in protectedPackages && packageID != packageName
++    }
++
++    internal fun gesture(points: List<PointF>, duration: Long) {
++        if (!inputAllowed() || gestureInFlight || points.isEmpty()) return
++        val bounds = MirrorService.screenSize(this)
++        val path = Path()
++        points.forEachIndexed { index, point ->
++            val x = point.x * (bounds.first - 1)
++            val y = point.y * (bounds.second - 1)
++            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
++        }
++        val current = generation
++        val callback = object : GestureResultCallback() {
++            override fun onCompleted(gestureDescription: GestureDescription?) = complete()
++            override fun onCancelled(gestureDescription: GestureDescription?) = complete()
++            private fun complete() {
++                if (generation == current) gestureInFlight = false
++            }
++        }
++        gestureInFlight = dispatchGesture(GestureDescription.Builder()
++            .addStroke(GestureDescription.StrokeDescription(path, 0, duration.coerceIn(1, 700))).build(), callback, null)
++    }
++
++    internal fun navigation(key: String) {
++        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
++        val action = when (key) {
++            "back" -> GLOBAL_ACTION_BACK
++            "home" -> GLOBAL_ACTION_HOME
++            "recents" -> GLOBAL_ACTION_RECENTS
++            else -> return
++        }
++        performGlobalAction(action)
++    }
++
++    private fun focusedEditableField(): AccessibilityNodeInfo? {
++        if (!inputAllowed()) return null
++        val field = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
++        return field.takeIf { it.isEditable && !it.isPassword && isAllowedPackage(it.packageName) }
++    }
++
++    internal fun text(input: String, delete: Boolean) {
++        if (input.length > 1024) return
++        val field = focusedEditableField() ?: return
++        replaceText(field, input, if (delete) -1 else 0)
++    }
++
++    internal fun edit(key: String) {
++        val field = focusedEditableField() ?: return
++        val original = value(field)
++        val (start, end) = selection(field, original)
++        when (key) {
++            "enter" -> {
++                if (Build.VERSION.SDK_INT >= 30 &&
++                    field.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER) &&
++                    field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) return
++                if (field.isMultiLine) replaceText(field, "\n", 0)
++            }
++            "delete-forward" -> replaceText(field, "", 1)
++            "select-all" -> select(field, 0, original.length)
++            "left", "right" -> {
++                val position = when {
++                    start != end -> if (key == "left") start else end
++                    key == "left" && start > 0 -> original.offsetByCodePoints(start, -1)
++                    key == "right" && end < original.length -> original.offsetByCodePoints(end, 1)
++                    else -> start
++                }
++                select(field, position, position)
++            }
++        }
++    }
++
++    private fun value(field: AccessibilityNodeInfo): String =
++        if (Build.VERSION.SDK_INT >= 26 && field.isShowingHintText) "" else field.text?.toString().orEmpty()
++
++    private fun selection(field: AccessibilityNodeInfo, text: String): Pair<Int, Int> {
++        val first = field.textSelectionStart.takeIf { it in 0..text.length } ?: text.length
++        val second = field.textSelectionEnd.takeIf { it in 0..text.length } ?: first
++        return minOf(first, second) to maxOf(first, second)
++    }
++
++    private fun replaceText(field: AccessibilityNodeInfo, input: String, deleteDirection: Int) {
++        if (!field.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)) return
++        val original = value(field)
++        if (original.length > 32_768) return
++        var (start, end) = selection(field, original)
++        if (start == end) {
++            if (deleteDirection < 0 && start > 0) start = original.offsetByCodePoints(start, -1)
++            if (deleteDirection > 0 && end < original.length) end = original.offsetByCodePoints(end, 1)
++        }
++        val updated = original.replaceRange(start, end, input)
++        if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
++                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated)
++            })) {
++            select(field, start + input.length, start + input.length)
++        }
++    }
++
++    private fun select(field: AccessibilityNodeInfo, start: Int, end: Int) {
++        field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
++            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
++            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
++        })
++    }
++
++    companion object {
++        internal var active: MirrorInputService? = null
++            private set
++
++        private val protectedPackages = setOf(
++            "com.android.systemui", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
++            "com.android.packageinstaller", "com.google.android.packageinstaller", "com.android.settings",
++        )
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/MirrorPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorPlugin.kt
+new file mode 100644
+index 0000000..e83ff23
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorPlugin.kt
+@@ -0,0 +1,134 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.app.Activity
++import android.app.Notification
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
++import android.os.Build
++import android.os.Handler
++import android.os.Looper
++import org.kde.kdeconnect.NetworkPacket
++import org.kde.kdeconnect.plugins.Plugin
++import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
++import org.kde.kdeconnect_tp.R
++
++@LoadablePlugin
++class MirrorPlugin : Plugin() {
++    internal data class VideoOptions(val codec: String = "", val maxPixels: Int = 1280, val fps: Int = 30)
++
++    @Volatile internal var videoOptions = VideoOptions()
++        private set
++    internal val control by lazy { MirrorControl(context, this) }
++    private val main = Handler(Looper.getMainLooper())
++    @Volatile internal var token: String? = null
++        private set
++
++    override val displayName get() = context.getString(R.string.nearo_mirror_title)
++    override val description get() = context.getString(R.string.nearo_mirror_description)
++    override val supportedPacketTypes get() = if (Build.VERSION.SDK_INT >= 24) arrayOf(PACKET_TYPE, CONTROL_CAPABILITY) else arrayOf(PACKET_TYPE)
++    override val outgoingPacketTypes get() = arrayOf(PACKET_TYPE)
++
++    override fun getUiButtons() = listOf(
++        PluginUiButton(displayName, R.drawable.ic_presenter_24dp) { activity: Activity ->
++            token?.let { activity.startActivity(consentIntent(it)) }
++        }
++    )
++
++    override fun getUiMenuEntries(): List<PluginUiMenuEntry> = if (Build.VERSION.SDK_INT < 24) emptyList() else listOf(
++        PluginUiMenuEntry(context.getString(R.string.nearo_control_title)) { activity ->
++            activity.startActivity(control.intent())
++        }
++    )
++
++    override fun onPacketReceived(np: NetworkPacket): Boolean {
++        val packet = np
++        val request = packet.getString("token")
++        if (!device.isPaired || !TOKEN_PATTERN.matches(request)) return false
++        main.post {
++            when (packet.getString("action")) {
++                "start" -> begin(request, packet)
++                "stop" -> end(request, "stopped")
++                "ack" -> if (token == request) MirrorService.ack(request)
++                "resync" -> if (token == request) MirrorService.resync(request)
++                "control-start" -> if (token == request) control.request(packet.getString("control"))
++                "control-stop" -> if (token == request) control.stop()
++                "control-input" -> if (token == request) control.handle(packet.getString("control"), packet)
++            }
++        }
++        return true
++    }
++
++    private fun begin(request: String, packet: NetworkPacket) {
++        if (token != null || !device.isReachable || !device.isPaired) {
++            send(request, "failed")
++            return
++        }
++        videoOptions = VideoOptions(
++            packet.getString("codec"),
++            packet.getInt("maxPixels", 1280).takeIf { it in setOf(960, 1280, 1600, 1920) } ?: 1280,
++            packet.getInt("fps", 30).takeIf { it in setOf(15, 24, 30) } ?: 30,
++        )
++        token = request
++        val launch = PendingIntent.getActivity(context, request.hashCode(), consentIntent(request),
++            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
++        val notice = notification(context)
++            .setContentTitle(displayName)
++            .setContentText(context.getString(R.string.nearo_mirror_request, device.name))
++            .setSmallIcon(R.drawable.ic_presenter_24dp)
++            .setContentIntent(launch).setAutoCancel(true).build()
++        runCatching { notifications(context).notify(request.hashCode(), notice) }
++        main.postDelayed({
++            if (!MirrorService.isCapturing(request)) end(request, "stopped")
++        }, 60_000)
++    }
++
++    private fun consentIntent(request: String) = Intent(context, MirrorConsentActivity::class.java).apply {
++        putExtra("device", device.deviceId)
++        putExtra("token", request)
++    }
++
++    internal fun end(request: String, action: String) {
++        if (token != request) return
++        control.stop()
++        token = null
++        notifications(context).cancel(request.hashCode())
++        if (!MirrorService.stop(request) { send(request, action) }) send(request, action)
++    }
++
++    internal fun send(request: String, action: String, fields: Map<String, String> = emptyMap()) {
++        device.sendPacket(NetworkPacket(PACKET_TYPE).apply {
++            this["action"] = action
++            this["token"] = request
++            fields.forEach { (key, value) -> this[key] = value }
++        })
++    }
++
++    override fun onDestroy() {
++        main.post { token?.let { end(it, "stopped") } }
++    }
++
++    override fun onDeviceUnpaired(context: Context, deviceId: String) {
++        MirrorControl.forget(context, deviceId)
++    }
++
++    companion object {
++        const val CONTROL_CAPABILITY = "kdeconnect.nearo.mirror.control"
++        const val PACKET_TYPE = "kdeconnect.nearo.mirror"
++        private const val CHANNEL = "nearo-screen-mirror"
++        private val TOKEN_PATTERN = Regex("[0-9a-fA-F-]{36}")
++
++        internal fun notifications(context: Context) =
++            context.getSystemService(NotificationManager::class.java).also {
++                if (Build.VERSION.SDK_INT >= 26) it.createNotificationChannel(
++                    NotificationChannel(CHANNEL, context.getString(R.string.nearo_mirror_title), NotificationManager.IMPORTANCE_HIGH)
++                )
++            }
++
++        @Suppress("DEPRECATION")
++        internal fun notification(context: Context) =
++            if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/MirrorService.kt b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorService.kt
+new file mode 100644
+index 0000000..40d4a61
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/MirrorService.kt
+@@ -0,0 +1,333 @@
++package org.kde.kdeconnect.plugins.display
++
++import android.app.Activity
++import android.app.PendingIntent
++import android.app.Service
++import android.content.Context
++import android.content.Intent
++import android.content.res.Configuration
++import android.graphics.Bitmap
++import android.graphics.PixelFormat
++import android.hardware.display.DisplayManager
++import android.hardware.display.VirtualDisplay
++import android.media.ImageReader
++import android.media.projection.MediaProjection
++import android.media.projection.MediaProjectionManager
++import android.os.Build
++import android.os.Handler
++import android.os.HandlerThread
++import android.os.IBinder
++import android.os.SystemClock
++import android.util.Base64
++import android.util.DisplayMetrics
++import android.view.WindowManager
++import java.io.ByteArrayOutputStream
++import org.kde.kdeconnect.KdeConnect
++import org.kde.kdeconnect_tp.R
++
++class MirrorService : Service() {
++    private val thread = HandlerThread("Nearo screen mirror")
++    private lateinit var worker: Handler
++    private lateinit var owner: MirrorPlugin
++    private var token: String? = null
++    private var projection: MediaProjection? = null
++    private var display: VirtualDisplay? = null
++    private var reader: ImageReader? = null
++    private val inFlight = ArrayDeque<Pair<Long, Boolean>>()
++    private var sentVideoFrames = 0
++    private var ackedVideoFrames = 0
++    private val frameAckTimes = mutableListOf<Long>()
++    private var encoder: MirrorEncoder? = null
++    private var waitingForKeyframe = true
++    private var needsKeyframeRequest = false
++    @Volatile private var inputReady = false
++    private var activeWidth = 0
++    private var activeHeight = 0
++    private var lastAck = 0L
++    private var lastSend = 0L
++    private var finished = false
++
++    override fun onCreate() {
++        super.onCreate()
++        thread.start()
++        worker = Handler(thread.looper)
++    }
++
++    override fun onBind(intent: Intent?): IBinder? = null
++
++    @Suppress("DEPRECATION")
++    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        if (intent?.action == "stop") {
++            token?.let { owner.end(it, "stopped") }
++            return START_NOT_STICKY
++        }
++        if (token != null) return START_NOT_STICKY
++        val request = intent?.getStringExtra("token")
++        val plugin = KdeConnect.getInstance().getDevicePlugin<MirrorPlugin>(intent?.getStringExtra("device"))
++        val consent = intent?.getParcelableExtra<Intent>("consent")
++        if (request == null || plugin?.token != request || consent == null) {
++            stopSelf()
++            return START_NOT_STICKY
++        }
++        token = request
++        owner = plugin
++        active = this
++        val stop = PendingIntent.getService(this, 0, Intent(this, MirrorService::class.java).setAction("stop"),
++            PendingIntent.FLAG_IMMUTABLE)
++        MirrorPlugin.notifications(this)
++        try {
++            startForeground(17540, MirrorPlugin.notification(this)
++                .setSmallIcon(R.drawable.ic_presenter_24dp)
++                .setContentTitle(getString(R.string.nearo_mirror_title))
++                .setContentText(getString(R.string.nearo_mirror_sharing))
++                .setOngoing(true)
++                .addAction(R.drawable.ic_presenter_24dp, getString(R.string.nearo_mirror_stop), stop)
++                .build())
++        } catch (_: SecurityException) {
++            owner.end(request, "failed")
++            return START_NOT_STICKY
++        }
++
++        worker.post {
++            try {
++                val capture = checkNotNull(getSystemService(MediaProjectionManager::class.java)
++                    .getMediaProjection(Activity.RESULT_OK, consent))
++                projection = capture
++                capture.registerCallback(object : MediaProjection.Callback() {
++                    override fun onStop() = finishCapture()
++                    override fun onCapturedContentResize(width: Int, height: Int) {
++                        updateSize(width, height)
++                    }
++                }, worker)
++                val (width, height) = screenSize(this)
++                resize(width, height)
++                lastAck = SystemClock.elapsedRealtime()
++                worker.post(lease)
++            } catch (_: RuntimeException) {
++                finishCapture("failed")
++            }
++        }
++        return START_NOT_STICKY
++    }
++
++    override fun onConfigurationChanged(config: Configuration) {
++        super.onConfigurationChanged(config)
++        if (Build.VERSION.SDK_INT < 34) worker.post {
++            val (width, height) = screenSize(this)
++            updateSize(width, height)
++        }
++    }
++
++    private fun updateSize(width: Int, height: Int) {
++        try {
++            resize(width, height)
++        } catch (_: RuntimeException) {
++            finishCapture("failed")
++        }
++    }
++
++    private fun resize(sourceWidth: Int, sourceHeight: Int) {
++        if (finished || sourceWidth <= 0 || sourceHeight <= 0) return
++        val (displayWidth, displayHeight) = screenSize(this)
++        inputReady = sourceWidth == displayWidth && sourceHeight == displayHeight
++        val options = owner.videoOptions
++        val scale = minOf(1.0, options.maxPixels.toDouble() / maxOf(sourceWidth, sourceHeight))
++        val width = ((sourceWidth * scale).toInt() and -2).coerceAtLeast(2)
++        val height = ((sourceHeight * scale).toInt() and -2).coerceAtLeast(2)
++        if (activeWidth == width && activeHeight == height) return
++        display?.surface = null
++        reader?.close()
++        reader = null
++        encoder?.close()
++        encoder = if (options.codec.isNotEmpty()) MirrorEncoder.open(width, height, options) else null
++        waitingForKeyframe = true
++        needsKeyframeRequest = false
++        activeWidth = width
++        activeHeight = height
++        val surface = encoder?.surface ?: ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2).also {
++            reader = it
++            it.setOnImageAvailableListener(::onFrame, worker)
++        }.surface
++        val density = resources.displayMetrics.densityDpi
++        val current = display
++        if (current == null) {
++            display = checkNotNull(projection?.createVirtualDisplay("Nearo mirror", width, height, density,
++                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, worker))
++            worker.post(drainVideo)
++        } else {
++            current.resize(width, height, density)
++            current.surface = surface
++        }
++    }
++
++    private val drainVideo = object : Runnable {
++        override fun run() {
++            if (finished) return
++            val video = encoder
++            if (video != null) {
++                try {
++                    if (needsKeyframeRequest && inFlight.size < 3) {
++                        video.requestKeyframe()
++                        needsKeyframeRequest = false
++                    }
++                    video.drain { bytes, config, keyframe ->
++                        if (inFlight.size >= 3) {
++                            waitingForKeyframe = true
++                            needsKeyframeRequest = true
++                        } else if (!waitingForKeyframe || (keyframe && config != null)) {
++                            waitingForKeyframe = false
++                            val fields = mutableMapOf(
++                                "codec" to video.codec,
++                                "video" to Base64.encodeToString(bytes, Base64.NO_WRAP)
++                            )
++                            if (config != null) fields["config"] = Base64.encodeToString(config, Base64.NO_WRAP)
++                            send("video", fields)
++                        }
++                    }
++                } catch (error: RuntimeException) {
++                    android.util.Log.w("NearoMirror", "Encoder failed during capture", error)
++                    finishCapture("failed")
++                    return
++                }
++            }
++            worker.postDelayed(this, 6)
++        }
++    }
++
++    private fun onFrame(source: ImageReader) {
++        if (source !== reader || finished) return
++        try {
++            source.acquireLatestImage()?.use { frame ->
++                val now = SystemClock.elapsedRealtime()
++                if (inFlight.isNotEmpty() || now - lastSend < 125) return
++                val plane = frame.planes.first()
++                val padded = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, frame.height, Bitmap.Config.ARGB_8888)
++                try {
++                    val pixels = plane.buffer
++                    padded.copyPixelsFromBuffer(pixels)
++                    val cropped = Bitmap.createBitmap(padded, 0, 0, frame.width, frame.height)
++                    try {
++                        val jpeg = ByteArrayOutputStream()
++                        if (cropped.compress(Bitmap.CompressFormat.JPEG, 62, jpeg) && jpeg.size() <= 250_000) {
++                            send("frame", mapOf("jpeg" to Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP)))
++                        }
++                    } finally {
++                        if (cropped !== padded) cropped.recycle()
++                    }
++                } finally {
++                    padded.recycle()
++                }
++            }
++        } catch (_: RuntimeException) {
++            finishCapture("failed")
++        }
++    }
++
++    private fun send(action: String, fields: Map<String, String> = emptyMap()) {
++        val request = token ?: return
++        if (owner.token != request) return
++        lastSend = SystemClock.elapsedRealtime()
++        inFlight.addLast(lastSend to (action == "video"))
++        if (action == "video" && sentVideoFrames++ == 0) {
++            android.util.Log.i("NearoMirror", "Sending first ${encoder?.codec} frame")
++        }
++        owner.send(request, action, fields)
++    }
++
++    private fun recordFrameAck(milliseconds: Long) {
++        if (ackedVideoFrames++ == 0) android.util.Log.i("NearoMirror", "First video ack after ${milliseconds}ms")
++        frameAckTimes += milliseconds
++        if (frameAckTimes.size < 90) return
++        val times = frameAckTimes.sorted()
++        android.util.Log.i("NearoMirror",
++            "${encoder?.codec} frame send-to-ack over ${times.size} frames: median=${times[times.size / 2]}ms p95=${times[times.size * 95 / 100]}ms")
++        frameAckTimes.clear()
++    }
++
++    private val lease = object : Runnable {
++        override fun run() {
++            val now = SystemClock.elapsedRealtime()
++            if (finished) return
++            if (now - lastAck >= 12_000) {
++                finishCapture()
++                return
++            }
++            if (inFlight.isEmpty() && now - lastSend >= 2_000) send("ping")
++            worker.postDelayed(this, 1_000)
++        }
++    }
++
++    private fun finishCapture(action: String = "stopped") {
++        val request = token ?: return
++        release()
++        Handler(mainLooper).post { owner.end(request, action) }
++    }
++
++    private fun release() {
++        if (finished) return
++        finished = true
++        inputReady = false
++        display?.release()
++        reader?.close()
++        encoder?.close()
++        projection?.stop()
++        worker.removeCallbacksAndMessages(null)
++    }
++
++    override fun onDestroy() {
++        if (active === this) active = null
++        worker.post {
++            release()
++            thread.quitSafely()
++        }
++        super.onDestroy()
++    }
++
++    companion object {
++        @Volatile private var active: MirrorService? = null
++
++        internal fun isCapturing(token: String) = active?.token == token
++        internal fun canControl(token: String) = active?.let { it.token == token && it.inputReady } == true
++
++        @Suppress("DEPRECATION")
++        internal fun screenSize(context: Context): Pair<Int, Int> {
++            val display = context.getSystemService(DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
++            val wm = context.createDisplayContext(display).getSystemService(WindowManager::class.java)
++            if (Build.VERSION.SDK_INT >= 30) {
++                val bounds = wm.maximumWindowMetrics.bounds
++                return bounds.width() to bounds.height()
++            }
++            val metrics = DisplayMetrics()
++            wm.defaultDisplay.getRealMetrics(metrics)
++            return metrics.widthPixels to metrics.heightPixels
++        }
++
++
++        internal fun ack(token: String) {
++            val service = active?.takeIf { it.token == token } ?: return
++            service.worker.post {
++                val (sent, video) = service.inFlight.removeFirstOrNull() ?: return@post
++                service.lastAck = SystemClock.elapsedRealtime()
++                if (video) service.recordFrameAck(service.lastAck - sent)
++            }
++        }
++
++        internal fun resync(token: String) {
++            val service = active?.takeIf { it.token == token } ?: return
++            service.worker.post {
++                service.waitingForKeyframe = true
++                service.needsKeyframeRequest = true
++            }
++        }
++
++        internal fun stop(token: String, stopped: () -> Unit): Boolean {
++            val service = active?.takeIf { it.token == token } ?: return false
++            service.worker.post {
++                service.release()
++                stopped()
++                service.stopSelf()
++            }
++            return true
++        }
++    }
++}
+diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
+index 77cb597..a0e78fe 100644
+--- a/src/main/res/values/strings.xml
++++ b/src/main/res/values/strings.xml
+@@ -670,4 +670,24 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <string name="pref_mpris_volume_control_summary">Control the connected device\'s media volume using this phone\'s hardware buttons</string>
+
+     <string name="pref_notification_screen_off_key" translatable="false">pref_notification_screen_off</string>
++    <string name="nearo_display_action">Use as Mac Display</string>
++    <string name="nearo_display_description">Extend your Mac desktop to this Android device</string>
++    <string name="nearo_mirror_title">Mirror Android Screen</string>
++    <string name="nearo_mirror_description">Share this Android screen with a paired Mac</string>
++    <string name="nearo_mirror_request">Tap to share your screen with %1$s</string>
++    <string name="nearo_mirror_sharing">Your Android screen is being shared</string>
++    <string name="nearo_mirror_stop">Stop sharing</string>
++    <string name="nearo_control_title">Nearo remote control</string>
++    <string name="nearo_control_description">Lets an approved paired Mac control this Android device while its screen is shared.</string>
++    <string name="nearo_control_request">Allow %1$s to control this Android device while the screen is shared?</string>
++    <string name="nearo_control_enable_message">Enable Nearo remote control under Accessibility, then return here to review the request.</string>
++    <string name="nearo_control_open_accessibility">Open Accessibility</string>
++    <string name="nearo_control_once">Allow this session</string>
++    <string name="nearo_control_always">Always allow this Mac</string>
++    <string name="nearo_control_deny">Deny</string>
++    <string name="nearo_control_done">Done</string>
++    <string name="nearo_control_stop">Stop control</string>
++    <string name="nearo_control_ask">Ask each time</string>
++    <string name="nearo_control_always_status">%1$s can request control during screen sharing without asking again.</string>
++    <string name="nearo_control_ask_status">Control requests from %1$s require your approval.</string>
+ </resources>
+diff --git a/src/main/res/xml/nearo_mirror_input.xml b/src/main/res/xml/nearo_mirror_input.xml
+new file mode 100644
+index 0000000..2a90c71
+--- /dev/null
++++ b/src/main/res/xml/nearo_mirror_input.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
++    android:accessibilityEventTypes="typeWindowStateChanged"
++    android:accessibilityFlags="flagRetrieveInteractiveWindows"
++    android:accessibilityFeedbackType="feedbackGeneric"
++    android:canPerformGestures="true"
++    android:canRetrieveWindowContent="true"
++    android:description="@string/nearo_control_description" />

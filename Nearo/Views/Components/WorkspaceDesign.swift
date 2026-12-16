@@ -10,10 +10,15 @@ enum WorkspaceIcon: String {
     case settings, plus, check, chevron, wifi, battery, signal, clipboard, send
     case upload, download, drive, shield, search, refresh, edit, more, close, call
     case file, moon, lock, trash, grid, monitor, volume, sun, plane
+    case extendDisplay, mirrorAndroid
 
     func view(_ size: CGFloat = 17) -> some View {
-        Image("nr-" + rawValue)
-            .resizable()
+        let image: Image = switch self {
+        case .extendDisplay: Image(systemName: "display.2")
+        case .mirrorAndroid: Image(systemName: "ipad")
+        default: Image("nr-" + rawValue)
+        }
+        return image.resizable()
             .scaledToFit()
             .frame(width: size, height: size)
             .accessibilityHidden(true)

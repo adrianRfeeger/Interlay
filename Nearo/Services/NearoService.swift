@@ -38,6 +38,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     public let contactsPlugin = ContactsPlugin()
     public let runCommandPlugin = RunCommandPlugin()
     public let sftpPlugin = SftpPlugin()
+    private let virtualDisplayPlugin = VirtualDisplayPlugin()
 
     private let udpDiscovery = UDPDiscoveryService()
     private let mdnsDiscovery = MDNSDiscovery()
@@ -79,7 +80,9 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
             smsPlugin,
             contactsPlugin,
             runCommandPlugin,
-            sftpPlugin
+            sftpPlugin,
+            virtualDisplayPlugin,
+            AndroidMirrorPlugin()
         ]
         udpDiscovery.delegate = self
         mdnsDiscovery.delegate = self

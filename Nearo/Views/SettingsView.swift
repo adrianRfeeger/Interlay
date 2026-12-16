@@ -19,13 +19,15 @@ enum WorkspaceAppearance: String, CaseIterable {
 }
 
 enum SettingsTab: String, CaseIterable {
-    case general, themes, devices, files, permissions, about
+    case general, themes, devices, display, mirroring, files, permissions, about
 
     var symbol: String {
         switch self {
         case .general: "gearshape"
         case .themes: "paintpalette"
         case .devices: "iphone"
+        case .display: "display.2"
+        case .mirroring: "ipad"
         case .files: "folder"
         case .permissions: "hand.raised"
         case .about: "info.circle"
@@ -34,6 +36,8 @@ enum SettingsTab: String, CaseIterable {
 }
 
 public struct SettingsView: View {
+    var displayTarget: VirtualDisplayManager.Target?
+    var mirrorDevice: DeviceViewModel?
     @Bindable var viewModel: SettingsViewModel
     private var webAccess: WebAccess?
     private var tab: Binding<SettingsTab>?
@@ -43,7 +47,9 @@ public struct SettingsView: View {
         self.viewModel = viewModel
     }
 
-    init(viewModel: SettingsViewModel, webAccess: WebAccess, tab: Binding<SettingsTab>) {
+    init(displayTarget: VirtualDisplayManager.Target? = nil, mirrorDevice: DeviceViewModel? = nil, viewModel: SettingsViewModel, webAccess: WebAccess, tab: Binding<SettingsTab>) {
+        self.displayTarget = displayTarget
+        self.mirrorDevice = mirrorDevice
         self.viewModel = viewModel
         self.webAccess = webAccess
         self.tab = tab
@@ -66,6 +72,14 @@ public struct SettingsView: View {
                 case .general: GeneralSettings(viewModel: viewModel, webAccess: webAccess)
                 case .themes: ThemeSettings()
                 case .devices: DevicesSettings(viewModel: viewModel)
+                case .display: DisplaySettingsView(pairedTarget: displayTarget)
+                case .mirroring:
+                    if let mirrorDevice {
+                        MirrorSettingsView(device: mirrorDevice).id(mirrorDevice.id)
+                    } else {
+                        ContentUnavailableView("Select an Android Device", systemImage: "ipad",
+                                               description: Text("Choose a paired Android device in the sidebar."))
+                    }
                 case .files: FilesSettings(viewModel: viewModel)
                 case .permissions: PermissionsSettings(viewModel: viewModel)
                 case .about: AboutSettings()

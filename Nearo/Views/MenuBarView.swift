@@ -107,6 +107,17 @@ public struct MenuBarView: View {
                 MenuControl("Lock", icon: .lock) { device.lockDevice() }
             }
         }
+        let display = VirtualDisplayManager.shared
+        MenuControl(display.isActive ? "Display Controls…" : "Extend Mac Display…",
+                    system: "display", subtitle: display.isActive ? display.target?.name : nil) {
+            if !display.isActive, let device = primary { appModel.selectedDeviceId = device.id }
+            appModel.settingsTab = .display
+            openMainWindow()
+        }
+        if display.isActive {
+            MenuControl("Stop Display", system: "stop.circle") { display.stop() }
+                .disabled(display.phase == .stopping)
+        }
         if !appModel.availableDevices.isEmpty { nearbyCard }
         if let release = UpdateController.shared.availableRelease {
             MenuControl("Update to Nearo \(release.version)…", icon: .download) {

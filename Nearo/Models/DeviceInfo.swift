@@ -106,6 +106,8 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         "kdeconnect.contacts.response_vcards",
         // Phone storage, for Finder
         "kdeconnect.sftp",
+        "kdeconnect.nearo.display",
+        "kdeconnect.nearo.mirror",
         // Remote commands
         "kdeconnect.runcommand.request",
         // The phone ringing this Mac
@@ -142,6 +144,8 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         // SMS requests
         "kdeconnect.sms.request",
         "kdeconnect.sftp.request",
+        "kdeconnect.nearo.display",
+        "kdeconnect.nearo.mirror",
         "kdeconnect.sms.request_conversations",
         "kdeconnect.sms.request_conversation",
         "kdeconnect.sms.request_attachment",

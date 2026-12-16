@@ -8,6 +8,9 @@ struct OverviewPane: View {
     let onSelectSection: (DeviceSection) -> Void
     @Environment(\.isCompactWorkspace) private var isCompactWorkspace
     @Environment(\.workspaceTheme) private var theme
+    @State private var showingDisplay = false
+    @State private var mirror = AndroidMirror.shared
+    @State private var display = VirtualDisplayManager.shared
     @State private var targetingFileArea = false
     @Environment(\.openWindow) private var openWindow
     private let files = PhoneFilesController.shared
@@ -18,19 +21,26 @@ struct OverviewPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
-                    HStack(spacing: 0) {
-                        quickAction("Ring", .bell) { device.findMyPhone() }
-                        quickAction("Clipboard", .clipboard, action: onClipboard)
-                        quickAction("Send Files", .send) { chooseFiles() }
-                        quickAction("Remote Input", .monitor) {
-                            openWindow(id: "remote-input", value: device.id)
+                    let actionLayout = geometry.size.width < 690
+                        ? AnyLayout(VStackLayout(spacing: 14))
+                        : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+                    actionLayout {
+                        HStack(spacing: 0) {
+                            quickAction("Ring", .bell) { device.findMyPhone() }
+                            quickAction("Clipboard", .clipboard, action: onClipboard)
+                            quickAction("Send Files", .send) { chooseFiles() }
+                            quickAction("Remote Input", .monitor) {
+                                openWindow(id: "remote-input", value: device.id)
+                            }
+                            quickAction("Phone Drive", .drive) {
+                                if files.driveState(for: device.id) == .mounted { files.showInFinder(device.id) }
+                                else { onSelectSection(.files) }
+                            }
                         }
-                        quickAction("Phone Drive", .drive) {
-                            if files.driveState(for: device.id) == .mounted { files.showInFinder(device.id) }
-                            else { onSelectSection(.files) }
-                        }
+                        .frame(maxWidth: 500)
+                        displayActions
                     }
-                    .frame(maxWidth: 500).frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity)
                     .padding(.top, 12).padding(.bottom, 30)
 
                     let layout = narrow ? AnyLayout(VStackLayout(spacing: 23)) : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
@@ -150,6 +160,37 @@ struct OverviewPane: View {
             }.padding(.top, 10)
         }
         .frame(minHeight: 163)
+    }
+
+    private var displayActions: some View {
+        let canMirror = AndroidMirror.supports(device.id)
+        return HStack(alignment: .top, spacing: 0) {
+            quickAction(display.isActive ? display.status : "Extend Mac Display", .extendDisplay) {
+                showingDisplay.toggle()
+            }
+            .popover(isPresented: $showingDisplay) {
+                DisplaySettingsView(pairedTarget: display.supportsDisplay(device.id)
+                    ? .paired(id: device.id, name: device.name) : nil)
+                    .frame(width: 390, height: 540)
+            }
+            .disabled(mirror.blocksExtension)
+            if canMirror {
+                quickAction("Mirror Android Screen", .mirrorAndroid) {
+                    if mirror.start(device.id) {
+                        openWindow(id: "android-mirror", value: device.id)
+                    }
+                }
+                .contextMenu {
+                    Button("Mirror with H.264") {
+                        if mirror.start(device.id, codec: .h264) {
+                            openWindow(id: "android-mirror", value: device.id)
+                        }
+                    }
+                }
+                .disabled(display.isActive || mirror.blocksExtension)
+            }
+        }
+        .frame(maxWidth: canMirror ? 220 : 110)
     }
 
     private func chooseFiles() { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
@@ -463,7 +504,8 @@ private struct OverviewActionButton: View {
                     }
                 }
                 .scaleEffect(hovering && !reduceMotion && !appReducesMotion ? 1.07 : 1)
-                Text(title).font(.caption).foregroundStyle(hovering ? .primary : .secondary)
+                Text(title).font(.caption).multilineTextAlignment(.center)
+                    .foregroundStyle(hovering ? .primary : .secondary)
             }
             .contentShape(.rect)
         }

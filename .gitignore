@@ -18,3 +18,8 @@ target/
 # Local design and marketing work, kept out of the repository
 Design/
 marketing/
+
+# Local Android builds and upstream checkout
+NearoDisplayAndroid/.gradle/
+NearoDisplayAndroid/local.properties
+/kdeconnect-android/
