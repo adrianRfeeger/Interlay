@@ -34,3 +34,7 @@ During handoff, the Mac sends a session heartbeat every 10 seconds. The Android 
 Apply `keyboard.patch` after `edge.patch`. On Android 14 and later, the receiver advertises `nearo.pointer.keyboard`. Enable **Use Mac keyboard during handoff** for the paired device in Remote Input. The receiver accepts keyboard packets only for the matching keyboard-enabled session. It sends text to Android’s current input connection and sends key events for navigation and editing. It never reads back the field or replaces its contents. The tablet must be awake and unlocked.
 
 Devices without this capability use KDE Connect’s standard keyboard receiver. Its behaviour depends on the input method and the target app.
+
+## Waking the display
+
+The updated receiver advertises `nearo.pointer.ready`. When the Mac requests display confirmation, Android waits for the display and mouse service to become available. After waking, it waits for 200 ms of stable rotation before positioning the pointer and acknowledging the session. Nearo forwards the accumulated movement only after the matching acknowledgement. If no response arrives within five seconds, control returns to the Mac. Older receivers keep the original immediate handoff.

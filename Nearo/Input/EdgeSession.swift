@@ -41,7 +41,13 @@ final class EdgeSession: NSObject, NSWindowDelegate {
     private var heartbeat: ((Double) -> Bool)?
     private var detector = EdgeTrigger()
     private let capture = RemotePointerCapture()
+    private var priorApp: NSRunningApplication?
+    private var previouslyHidden = false
     private var panel: NSPanel?
+    private var placement: EdgePlacement?
+    private var wake: EdgeWake?
+    private weak var statusLabel: NSTextField?
+    private var activeLabel = ""
     private var token: EdgeToken?
     private var entryHeight = 0.5
     private var deadline = 0.0
@@ -69,7 +75,12 @@ final class EdgeSession: NSObject, NSWindowDelegate {
 
     @objc private func pause() { suspended = true; stop(); schedule() }
     @objc private func resume() { suspended = false; schedule() }
-    @objc private func layoutChanged() { stop(); detector = EdgeTrigger(); schedule() }
+    @objc private func layoutChanged() {
+        // A Dock or menu bar update also posts this notification.
+        if let placement, screen?.frame != placement.frame { stop() }
+        if panel == nil { detector = EdgeTrigger() }
+        schedule()
+    }
 
     func configure(_ peer: DeviceViewModel?, display: String, edge: EdgeTrigger.Side) {
         stop()
@@ -115,9 +126,14 @@ final class EdgeSession: NSObject, NSWindowDelegate {
         guard let device, device.isConnected, let screen else { stop(); schedule(); return }
         let now = ProcessInfo.processInfo.systemUptime
         if let panel {
+            if let wake, now >= wake.deadline {
+                error = "No response from the tablet. Check the connection and try again."
+                stop()
+                return
+            }
             if capture.isLocked {
-                if !panel.isKeyWindow || heartbeat?(now) == false { stop() }
-            } else if panel.isKeyWindow {
+                if !NSApp.isActive || !panel.isKeyWindow || heartbeat?(now) == false { stop() }
+            } else if NSApp.isActive && panel.isKeyWindow {
                 begin(device)
             } else if now > deadline {
                 error = "Couldn’t focus Nearo. Try Lock input."
@@ -126,14 +142,15 @@ final class EdgeSession: NSObject, NSWindowDelegate {
             return
         }
         guard RemotePointerCapture.owner == nil, NSApp.modalWindow == nil else { return }
-        let point = NSEvent.mouseLocation
+        guard let primary = NSScreen.screens.first, let location = CGEvent(source: nil)?.location else { return }
+        let point = CGPoint(x: location.x, y: primary.frame.maxY - location.y)
         guard detector.update(point: point, frame: screen.frame,
             neighbours: NSScreen.screens.filter { $0 != screen }.map(\.frame), side: side,
             buttons: NSEvent.pressedMouseButtons, nowMS: Int(now * 1000)) else { return }
         entryHeight = (screen.frame.maxY - point.y) / screen.frame.height
         error = nil
         let hud = EdgePanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 44),
-                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                          styleMask: [.borderless], backing: .buffered, defer: false)
         hud.isMovable = false
         hud.isOpaque = false
         hud.backgroundColor = .clear
@@ -145,23 +162,32 @@ final class EdgeSession: NSObject, NSWindowDelegate {
         background.layer?.masksToBounds = true
         hud.contentView = background
         hud.isReleasedWhenClosed = false
-        hud.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        hud.canHide = false
+        hud.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         hud.level = .floating
         hud.delegate = self
         let mode = keyboardEnabled ? "Keyboard on" : "Pointer only"
         let label = NSTextField(labelWithString: "\(device.name)    ·    \(mode)    ·    \(shortcut.modifier.symbol)\(shortcut.key) to return")
+        statusLabel = label
+        activeLabel = label.stringValue
         label.alignment = .center
         label.lineBreakMode = .byTruncatingHead
-        label.frame = NSRect(x: 8, y: 12, width: 324, height: 20)
+        label.frame = NSRect(x: 14, y: 12, width: 312, height: 20)
         hud.contentView?.addSubview(label)
         // Park the mouse over the first-click surface, outside the text label.
         label.isSelectable = false
-        hud.setFrameOrigin(CGPoint(x: screen.frame.midX - 170, y: screen.visibleFrame.minY + 16))
+        let entry = EdgePlacement(frame: screen.frame, side: side, entryY: point.y)
+        placement = entry
+        hud.setFrameOrigin(entry.panelOrigin)
         panel = hud
         deadline = now + 1
         hud.hidesOnDeactivate = false
-        hud.orderFrontRegardless()
-        hud.makeKey()
+        // Quartz only disassociates a physical mouse in the foreground.
+        priorApp = NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication
+        previouslyHidden = NSApp.isHidden
+        hud.makeKeyAndOrderFront(nil)
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+        if NSApp.isActive && hud.isKeyWindow { begin(device) }
     }
 
     private var shortcut: RemoteUnlockShortcut {
@@ -172,17 +198,29 @@ final class EdgeSession: NSObject, NSWindowDelegate {
 
     private func begin(_ device: DeviceViewModel) {
         guard let send = device.onRemoteInput, NSEvent.pressedMouseButtons == 0,
-              let panel, let primary = NSScreen.screens.first else { stop(); return }
-        // Keep clicks inside the nonactivating panel while the mouse is disassociated.
+              let panel, let placement, let primary = NSScreen.screens.first else { stop(); return }
+        // Keep clicks inside the panel while the mouse is disassociated.
         // Otherwise the first click can land in the app beneath the display edge.
-        let anchor = CGPoint(x: panel.frame.midX, y: primary.frame.maxY - panel.frame.minY - 8)
+        let anchor = CGPoint(x: placement.anchor.x, y: primary.frame.maxY - placement.anchor.y)
         guard CGWarpMouseCursorPosition(anchor) == .success else { stop(); return }
         let session = EdgeToken(deviceID: device.id, side: side)
         token = session
         let enhanced = device.supportsEdgeReturn
         let keyboard = keyboardEnabled
         let dedicated = enhanced && device.supportsEdgeKeyboard
-        capture.start(isPhone: true, shortcut: shortcut) { [weak self] body in
+        let started = ProcessInfo.processInfo.systemUptime
+        if enhanced && device.supportsEdgeReady {
+            wake = EdgeWake(token: session, deadline: started + 5)
+            statusLabel?.stringValue = "Connecting to " + device.name + "…"
+        }
+        capture.start(isPhone: true, shortcut: shortcut, in: panel) { [weak self] body in
+            if let dx = body["dx"] as? Double, body["scroll"] == nil,
+               NSEvent.pressedMouseButtons == 0,
+               placement.isEntryJump(dx: dx, elapsed: ProcessInfo.processInfo.systemUptime - started) { return }
+            if self?.wake != nil && !body.isEmpty {
+                self?.wake?.buffer(body, buttons: NSEvent.pressedMouseButtons)
+                return
+            }
             guard var fields = session.route(body, keyboard: keyboard, dedicated: dedicated) else { return }
             if enhanced && !fields.isEmpty {
                 fields["nearoEdgeSession"] = session.id
@@ -197,7 +235,7 @@ final class EdgeSession: NSObject, NSWindowDelegate {
         guard capture.isLocked else { error = capture.error; stop(); return }
         if enhanced {
             guard send(["nearoEdgeSession": session.id, "nearoEnterLeft": side == .right,
-                        "nearoKeyboard": keyboard && dedicated, "nearoHeight": entryHeight]) else { stop(); return }
+                        "nearoWaitForDisplay": wake != nil, "nearoKeyboard": keyboard && dedicated, "nearoHeight": entryHeight]) else { stop(); return }
             var next = ProcessInfo.processInfo.systemUptime + 10
             heartbeat = { now in
                 guard now >= next else { return true }
@@ -209,6 +247,16 @@ final class EdgeSession: NSObject, NSWindowDelegate {
     }
 
     func receive(_ packet: NetworkPacket, from id: String) {
+        if let pending = wake, pending.matches(packet, from: id) {
+            wake = nil
+            statusLabel?.stringValue = activeLabel
+            if pending.motion != .zero {
+                let fields: [String: Any] = ["dx": Double(pending.motion.x), "dy": Double(pending.motion.y),
+                                             "nearoEdgeSession": pending.token.id]
+                if device?.onRemoteInput?(fields) != true { stop() }
+            }
+            return
+        }
         guard let height = token?.returnHeight(from: id, packet: packet),
               device?.supportsEdgeReturn == true else { return }
         entryHeight = height
@@ -216,7 +264,7 @@ final class EdgeSession: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if notification.object as? NSWindow === panel { stop() }
+        if capture.isLocked, notification.object as? NSWindow === panel { stop() }
     }
 
     func stop() {
@@ -226,15 +274,28 @@ final class EdgeSession: NSObject, NSWindowDelegate {
     private func finish() {
         guard let hud = panel else { return }
         panel = nil
+        placement = nil
         token = nil
+        wake = nil
+        statusLabel = nil
         heartbeat = nil
         hud.delegate = nil
-        let restore = hud.isKeyWindow
+        let restore = NSApp.isActive && hud.isKeyWindow
+        let previous = priorApp
+        priorApp = nil
         hud.orderOut(nil)
+        if restore, let previous, !previous.isTerminated {
+            NSApp.yieldActivation(to: previous)
+            previous.activate()
+            if previouslyHidden { NSApp.hide(nil) }
+        }
         if restore, let frame = screen?.frame, let primary = NSScreen.screens.first {
             let x = side == .left ? frame.minX + 16 : frame.maxX - 16
             let y = frame.maxY - min(frame.height - 2, max(2, entryHeight * frame.height))
-            CGWarpMouseCursorPosition(CGPoint(x: x, y: primary.frame.maxY - y))
+            if CGWarpMouseCursorPosition(CGPoint(x: x, y: primary.frame.maxY - y)) == .success {
+                // A fast second crossing can arrive before the next timer sample.
+                detector = EdgeTrigger()
+            }
         }
     }
 }

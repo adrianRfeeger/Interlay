@@ -1,8 +1,8 @@
 diff --git a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
-index fea81a7..1ef17db 100644
+index fea81a7..fec3b37 100644
 --- a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
 +++ b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
-@@ -8,6 +8,10 @@ package org.kde.kdeconnect.plugins.mousereceiver
+@@ -8,7 +8,13 @@ package org.kde.kdeconnect.plugins.mousereceiver
  import android.accessibilityservice.AccessibilityService
  import android.os.Build
  import android.os.SystemClock
@@ -11,18 +11,26 @@ index fea81a7..1ef17db 100644
 +import android.app.KeyguardManager
 +import android.view.KeyEvent
  import android.os.PowerManager
++import android.hardware.display.DisplayManager
++import android.view.Display
  import android.content.Context
  import android.provider.Settings
-@@ -41,6 +45,8 @@ class MouseReceiverPlugin : Plugin() {
+ import androidx.annotation.RequiresApi
+@@ -40,9 +46,11 @@ class MouseReceiverPlugin : Plugin() {
+             .setReloadPluginsOnResult(true)
              .create()
  
-     private var edgeSession: String? = null
+-    private var edgeSession: String? = null
++    @Volatile private var edgeSession: String? = null
 +    @Volatile private var keyboardSession: String? = null
 +    private val main by lazy { Handler(Looper.getMainLooper()) }
      private var fromLeft = false
-     private var entry: EdgeEntry? = null
+-    private var entry: EdgeEntry? = null
++    @Volatile private var entry: EdgeEntry? = null
  
-@@ -73,6 +79,7 @@ class MouseReceiverPlugin : Plugin() {
+     private val power by lazy { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
+     private var screen: PowerManager.WakeLock? = null
+@@ -73,17 +81,86 @@ class MouseReceiverPlugin : Plugin() {
      }
  
      private fun endSession() {
@@ -30,7 +38,11 @@ index fea81a7..1ef17db 100644
          edgeSession = null
          entry = null
          releaseScreen()
-@@ -83,7 +90,45 @@ class MouseReceiverPlugin : Plugin() {
+     }
+ 
++    @Synchronized
+     override fun onDestroy() {
+         endSession()
          super.onDestroy()
      }
  
@@ -63,6 +75,35 @@ index fea81a7..1ef17db 100644
 +        input.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
 +    }
 +
++    // Android may report interactive before the panel lights up and rotates.
++    private fun awaitDisplay(id: String, left: Boolean, fraction: Double, keyboard: Boolean, asleep: Boolean) {
++        val displays = context.getSystemService(DisplayManager::class.java)
++        val start = SystemClock.uptimeMillis()
++        val gate = EdgeDisplayGate(asleep)
++        fun checkDisplay() {
++            if (edgeSession != id) return
++            val display = displays.getDisplay(Display.DEFAULT_DISPLAY)
++            val service = KdeConnectAccessibilityService.instance
++            val now = SystemClock.uptimeMillis()
++            val on = power.isInteractive && display?.state == Display.STATE_ON && service != null
++            if (!gate.ready(now, on, display?.rotation ?: -1)) {
++                if (now - start < 4500) main.postDelayed({ checkDisplay() }, 40)
++                return
++            }
++            synchronized(this) {
++                if (edgeSession != id || service == null) return
++                service.enterFromEdge(left, fraction)
++                entry = EdgeEntry(left, now)
++                keyboardSession = id.takeIf { keyboard }
++                device.sendPacket(NetworkPacket(EDGE_READY).apply {
++                    set("nearoEdgeSession", id)
++                })
++            }
++        }
++        main.post { checkDisplay() }
++    }
++
++    @Synchronized
      override fun onPacketReceived(np: NetworkPacket): Boolean {
 +        if (np.type == EDGE_KEY) {
 +            val id = np.getString("nearoEdgeSession")
@@ -76,15 +117,25 @@ index fea81a7..1ef17db 100644
          if (getMousePadPacketType(np) != MousePadPacketType.Mouse) {
              return false // This packet will be handled by the remotekeyboard instead, silently ignore
          }
-@@ -95,6 +140,7 @@ class MouseReceiverPlugin : Plugin() {
+@@ -93,8 +170,17 @@ class MouseReceiverPlugin : Plugin() {
+             if (np.has("nearoEnterLeft")) {
+                 val fraction = np.getDouble("nearoHeight", -1.0)
                  if (fraction !in 0.0..1.0) return false
++                val asleep = !power.isInteractive
                  wakeScreen()
                  edgeSession = session
++                if (np.getBoolean("nearoWaitForDisplay", false)) {
++                    keyboardSession = null
++                    entry = null
++                    fromLeft = np.getBoolean("nearoEnterLeft", false)
++                    awaitDisplay(session, fromLeft, fraction, np.getBoolean("nearoKeyboard", false), asleep)
++                    return true
++                }
 +                keyboardSession = session.takeIf { np.getBoolean("nearoKeyboard", false) }
                  fromLeft = np.getBoolean("nearoEnterLeft", false)
                  entry = EdgeEntry(fromLeft, SystemClock.uptimeMillis())
                  KdeConnectAccessibilityService.instance?.enterFromEdge(fromLeft, fraction)
-@@ -211,11 +257,14 @@ class MouseReceiverPlugin : Plugin() {
+@@ -211,11 +297,15 @@ class MouseReceiverPlugin : Plugin() {
      override val description: String
          get() = context.getString(R.string.mouse_receiver_plugin_description)
  
@@ -93,14 +144,16 @@ index fea81a7..1ef17db 100644
 +        if (Build.VERSION.SDK_INT >= 34) arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST, EDGE_KEY)
 +        else arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST)
  
-     override val outgoingPacketTypes: Array<String> = arrayOf(EDGE_RETURN)
+-    override val outgoingPacketTypes: Array<String> = arrayOf(EDGE_RETURN)
++    override val outgoingPacketTypes: Array<String> = arrayOf(EDGE_RETURN, EDGE_READY)
  
      companion object {
++        private const val EDGE_READY = "nearo.pointer.ready"
 +        private const val EDGE_KEY = "nearo.pointer.keyboard"
          private const val EDGE_RETURN = "nearo.pointer.return"
          private const val PACKET_TYPE_MOUSEPAD_REQUEST = "kdeconnect.mousepad.request"
      }
-@@ -234,3 +283,23 @@ internal class EdgeEntry(private val left: Boolean, private val started: Long) {
+@@ -234,3 +324,40 @@ internal class EdgeEntry(private val left: Boolean, private val started: Long) {
          return dx
      }
  }
@@ -124,20 +177,49 @@ index fea81a7..1ef17db 100644
 +        else -> null
 +    }
 +}
++
++internal class EdgeDisplayGate(private val waking: Boolean) {
++    private var since = 0L
++    private var rotation: Int? = null
++
++    fun ready(now: Long, on: Boolean, current: Int): Boolean {
++        if (!on || current < 0) {
++            rotation = null
++            return false
++        }
++        if (rotation != current) {
++            rotation = current
++            since = now
++        }
++        return !waking || now - since >= 200
++    }
++}
 diff --git a/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt b/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
-index edea09b..d4a7560 100644
+index edea09b..3b29341 100644
 --- a/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
 +++ b/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
-@@ -2,11 +2,27 @@
+@@ -2,11 +2,39 @@
  package org.kde.kdeconnect
  
  import org.kde.kdeconnect.plugins.mousereceiver.EdgeEntry
 +import org.kde.kdeconnect.plugins.mousereceiver.edgeKeyAction
++import org.kde.kdeconnect.plugins.mousereceiver.EdgeDisplayGate
  import org.junit.Assert.assertEquals
  import org.junit.Assert.assertNull
  import org.junit.Test
  
  class EdgeReturnTest {
++    @Test fun waitForRotationOnlyOnWake() {
++        val gate = EdgeDisplayGate(true)
++        assertEquals(false, gate.ready(0, false, 0))
++        assertEquals(false, gate.ready(100, true, 0))
++        assertEquals(false, gate.ready(270, true, 1))
++        assertEquals(false, gate.ready(469, true, 1))
++        assertEquals(true, gate.ready(470, true, 1))
++        assertEquals(false, gate.ready(480, false, 1))
++        assertEquals(true, EdgeDisplayGate(false).ready(0, true, 0))
++    }
++
 +    @Test fun keyboardDoesNotTypeShortcutLetters() {
 +        val packet = NetworkPacket("nearo.pointer.keyboard")
 +        packet["key"] = "S"

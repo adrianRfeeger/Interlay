@@ -110,7 +110,7 @@ Pause for a quarter of a second at the selected edge, away from the corners. Han
 
 With the [updated Android companion](../NearoDisplayAndroid/README.md), move back across the boundary to return. With any receiver, use **Option-X** (or your configured shortcut) or press both mouse buttons together. If the phone does not respond, check the mouse receiver and accessibility settings in KDE Connect. Turn off Pointer handoff to keep using **Lock input** manually.
 
-Nearo can stay in the background while you use another Mac app. With the updated companion, crossing the edge wakes the tablet and keeps its display on until you return. Unlock the tablet locally if prompted. Returning to the Mac restores the tablet’s normal screen timeout. A click taps the current location. Hold and move to drag.
+You can start with Nearo hidden or in the background. Nearo takes focus during handoff so macOS can lock the pointer, then returns focus to your previous app when you cross back. With the updated companion, crossing the edge wakes the tablet and keeps its display on until you return. While the panel says **Connecting**, Nearo holds pointer movement and ignores clicks and typing. Wait for **Keyboard on** or **Pointer only** before clicking. Unlock the tablet locally if prompted. Returning to the Mac restores the tablet’s normal screen timeout. A click taps the current location. Hold and move to drag.
 
 ### Use the Mac keyboard on Android
 

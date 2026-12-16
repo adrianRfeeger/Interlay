@@ -98,6 +98,7 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         // Remote input and presenter
         "kdeconnect.mousepad.request",
         "nearo.pointer.return",
+        "nearo.pointer.ready",
         "kdeconnect.presenter",
         // SMS messages and attachments
         "kdeconnect.sms.messages",

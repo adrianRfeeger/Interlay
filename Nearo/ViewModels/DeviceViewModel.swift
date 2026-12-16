@@ -70,6 +70,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     /// lock feature, so this is only true for desktops running KDE Connect.
     public var canLock = false
     var supportsEdgeKeyboard = false
+    var supportsEdgeReady = false
     var supportsEdgeReturn = false
     var onRemoteInput: (([String: Any]) -> Bool)?
     /// Whether there's anything to set the volume of: on Android, a media app

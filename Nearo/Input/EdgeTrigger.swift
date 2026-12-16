@@ -11,7 +11,8 @@ struct EdgeTrigger {
         let distance = side == .left ? point.x - frame.minX : frame.maxX - 1 - point.x
         if distance >= 12 { blocked = false }
         let beyond = CGPoint(x: side == .left ? frame.minX - 0.5 : frame.maxX + 0.5, y: point.y)
-        guard frame.contains(point), distance <= 0.5,
+        // Allow a little trackpad drift once the user has reached the edge.
+        guard frame.contains(point), distance <= (since == nil ? 0.5 : 3),
               point.y >= frame.minY + 24, point.y < frame.maxY - 24,
               !neighbours.contains(where: { $0.contains(beyond) }) else {
             since = nil
@@ -49,5 +50,48 @@ struct EdgeToken {
               packet.has("nearoEnterLeft"), packet.bool(for: "nearoEnterLeft") == (side == .right),
               (0...1).contains(fraction) else { return nil }
         return fraction
+    }
+}
+
+/// Keep the pointer under the panel without a cross-screen warp. Coordinates are
+/// in AppKit points until the final conversion to Quartz display coordinates.
+struct EdgePlacement {
+    let frame: CGRect
+    let side: EdgeTrigger.Side
+    let entryY: CGFloat
+
+    var panelOrigin: CGPoint {
+        CGPoint(x: side == .left ? frame.minX : frame.maxX - 340, y: entryY - 22)
+    }
+
+    var anchor: CGPoint {
+        CGPoint(x: side == .left ? frame.minX + 8 : frame.maxX - 8, y: entryY)
+    }
+
+    // Ignore a single discontinuous outward jump during the entry transition.
+    // Trackpad motion and deliberate reversals still pass through.
+    func isEntryJump(dx: Double, elapsed: TimeInterval) -> Bool {
+        let outward = side == .left ? dx : -dx
+        return elapsed < 0.4 && outward >= max(320, frame.width * 0.4)
+    }
+}
+
+/// Only unpressed movement may survive a wake delay. Never replay clicks or
+/// text into a field that gained focus during the transition.
+struct EdgeWake {
+    let token: EdgeToken
+    let deadline: TimeInterval
+    private(set) var motion = CGPoint.zero
+
+    mutating func buffer(_ body: [String: Any], buttons: Int) {
+        guard buttons == 0, body["scroll"] == nil,
+              let dx = body["dx"] as? Double, let dy = body["dy"] as? Double else { return }
+        motion.x += dx
+        motion.y += dy
+    }
+
+    func matches(_ packet: NetworkPacket, from device: String) -> Bool {
+        packet.type == MousepadPlugin.edgeReady && token.deviceID == device &&
+            packet.string(for: "nearoEdgeSession") == token.id
     }
 }

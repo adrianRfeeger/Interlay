@@ -20,8 +20,8 @@ final class RemotePointerCapture {
 
     private var phoneScroll: PhoneScroll?
 
-    func start(isPhone: Bool, shortcut: RemoteUnlockShortcut, send: @escaping ([String: Any]) -> Void) {
-        guard Self.owner == nil, !isLocked, let window = NSApp.keyWindow else { return }
+    func start(isPhone: Bool, shortcut: RemoteUnlockShortcut, in target: NSWindow? = nil, send: @escaping ([String: Any]) -> Void) {
+        guard Self.owner == nil, !isLocked, let window = target ?? NSApp.keyWindow, window.isKeyWindow else { return }
         error = nil
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged,
             .otherMouseDragged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,

@@ -9,6 +9,7 @@ import Foundation
 
 public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
     static let edgeKeyboard = "nearo.pointer.keyboard"
+    static let edgeReady = "nearo.pointer.ready"
     static let edgeReturn = "nearo.pointer.return"
     public static let requestType = "kdeconnect.mousepad.request"
     public static let keyboardStateType = "kdeconnect.mousepad.keyboardstate"
@@ -23,7 +24,7 @@ public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
     }
 
     public var supportedPacketTypes: [String] {
-        [Self.requestType, Self.edgeReturn]
+        [Self.requestType, Self.edgeReturn, Self.edgeReady]
     }
 
     private let textFocus = RemoteTextFocus()
@@ -60,7 +61,7 @@ public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        if packet.type == Self.edgeReturn {
+        if packet.type == Self.edgeReturn || packet.type == Self.edgeReady {
             guard connection.pairState == .paired, let id = connection.peerDeviceInfo?.deviceId else { return }
             Task { @MainActor in EdgeSession.shared.receive(packet, from: id) }
             return

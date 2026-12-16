@@ -97,3 +97,49 @@ extension EdgeTriggerTests {
         #expect(MousepadPlugin.request(body: legacy).type == MousepadPlugin.requestType)
     }
 }
+
+extension EdgeTriggerTests {
+    @Test func anchorStaysOnEntryEdgeAcrossOffsetDisplays() {
+        for side in [EdgeTrigger.Side.left, .right] {
+            let placement = EdgePlacement(frame: frame, side: side, entryY: 125)
+            let panel = CGRect(origin: placement.panelOrigin, size: CGSize(width: 340, height: 44))
+            #expect(panel.contains(placement.anchor))
+            #expect(placement.anchor.y == 125)
+            #expect(placement.anchor.x == (side == .left ? -792 : -8))
+            let sign = side == .left ? 1.0 : -1.0
+            #expect(placement.isEntryJump(dx: 400 * sign, elapsed: 0.2))
+            #expect(!placement.isEntryJump(dx: -400 * sign, elapsed: 0.2))
+            #expect(!placement.isEntryJump(dx: 100 * sign, elapsed: 0.2))
+            #expect(!placement.isEntryJump(dx: 400 * sign, elapsed: 0.5))
+        }
+    }
+
+    @Test func minorDriftDuringDwellDoesNotCancelEntry() {
+        var trigger = EdgeTrigger()
+        func sample(_ x: CGFloat, _ time: Int) -> Bool {
+            trigger.update(point: CGPoint(x: x, y: 200), frame: frame,
+                           neighbours: [], side: .left, buttons: 0, nowMS: time)
+        }
+        #expect(!sample(-798, 0))
+        #expect(!sample(-800, 300))
+        #expect(!sample(-798, 450))
+        #expect(sample(-800, 550))
+    }
+}
+
+extension EdgeTriggerTests {
+    @Test func wakeQueuesOnlyMovementAndRequiresCurrentPeerAndSession() {
+        let token = EdgeToken(deviceID: "tablet", side: .left)
+        var wake = EdgeWake(token: token, deadline: 5)
+        wake.buffer(["dx": -24.0, "dy": 1.0], buttons: 0)
+        wake.buffer(["dx": -5.0, "dy": 3.0], buttons: 0)
+        wake.buffer(["dx": 100.0, "dy": 20.0], buttons: 1)
+        wake.buffer(["dx": 100.0, "dy": 20.0, "scroll": true], buttons: 0)
+        wake.buffer(["key": "x"], buttons: 0)
+        #expect(wake.motion == CGPoint(x: -29, y: 4))
+        let ready = NetworkPacket(type: MousepadPlugin.edgeReady, body: ["nearoEdgeSession": token.id])
+        #expect(wake.matches(ready, from: "tablet"))
+        #expect(!wake.matches(ready, from: "other"))
+        #expect(!wake.matches(NetworkPacket(type: MousepadPlugin.edgeReady, body: ["nearoEdgeSession": "stale"]), from: "tablet"))
+    }
+}

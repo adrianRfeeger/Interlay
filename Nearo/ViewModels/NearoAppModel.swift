@@ -316,6 +316,7 @@ public final class NearoAppModel {
         vm.onFindPhone = { service.ringPhone(deviceId) }
         vm.onLockDevice = { service.lockPhone(deviceId) }
         vm.supportsEdgeKeyboard = connection.peerDeviceInfo?.incomingCapabilities.contains(MousepadPlugin.edgeKeyboard) == true
+        vm.supportsEdgeReady = connection.peerDeviceInfo?.outgoingCapabilities.contains(MousepadPlugin.edgeReady) == true
         vm.supportsEdgeReturn = connection.peerDeviceInfo?.outgoingCapabilities.contains(MousepadPlugin.edgeReturn) == true
         if connection.peerDeviceInfo?.incomingCapabilities.contains(MousepadPlugin.requestType) == true {
             vm.onRemoteInput = { [weak connection] body in
