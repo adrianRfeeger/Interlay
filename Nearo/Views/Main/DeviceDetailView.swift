@@ -22,7 +22,10 @@ struct DeviceDetailView: View {
 
     var body: some View {
         Group {
-            if device.status == .offline && section == .calls {
+            if section == .rules {
+                DevicesSettings(selectedID: device.id, viewModel: appModel.settingsModel)
+                    .onAppear { appModel.settingsModel.refresh() }
+            } else if device.status == .offline && section == .calls {
                 CallsPane(device: device, searchText: searchText)
             } else if !device.isConnected && section == .contacts && !device.contacts.isEmpty {
                 ContactsPane(device: device, onSelectSection: onSelectSection, searchText: searchText)
@@ -49,6 +52,9 @@ struct DeviceDetailView: View {
             }
 
             switch section {
+            case .screens: ScreensHub(device: device, model: appModel)
+            case .clipboard: ClipboardWorkspace(device: device)
+            case .rules: EmptyView() // Available for both connected and offline devices above.
             case .overview: OverviewPane(device: device, openDeviceSettings: { appModel.settingsTab = .devices }, onClipboard: onClipboard, onSelectSection: onSelectSection)
             case .messages: MessagesPane(device: device, searchText: searchText).id(device.id)
             case .photos: PhotosPane(device: device, searchText: $searchText)
@@ -212,7 +218,7 @@ struct OfflineDeviceView: View {
                 }
             }
 
-            Text("Open KDE Connect on \(device.name) and make sure it's on the same Wi-Fi as this Mac, or that both are connected to Tailscale. It reconnects automatically.")
+            Text("Open Interlay Connector or KDE Connect on \(device.name) and make sure it's on the same Wi-Fi as this Mac, or that both are connected to Tailscale. It reconnects automatically.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

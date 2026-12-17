@@ -29,7 +29,8 @@ final class StatusMenuController: NSObject {
         let name = withObservationTracking { model.statusMenuBarSystemImageName } onChange: { [weak self] in
             Task { @MainActor in self?.updateIcon() }
         }
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Interlay")
+        let image = NSImage(named: name == "iphone.slash" ? "MenuBarDisconnected" : "MenuBarConnected")
+        image?.accessibilityDescription = "Interlay"
         image?.isTemplate = true
         item.button?.image = image
     }

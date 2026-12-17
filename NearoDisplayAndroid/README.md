@@ -14,16 +14,18 @@ git -C kdeconnect-android apply ../NearoDisplayAndroid/edge.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/keyboard.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/calls.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/interlay.patch
+git -C kdeconnect-android apply ../NearoDisplayAndroid/workspace.patch
+git -C kdeconnect-android apply ../NearoDisplayAndroid/connector.patch
 (cd kdeconnect-android && ./gradlew assembleDebug)
 ```
 
-The APK is at `kdeconnect-android/build/outputs/apk/debug/kdeconnect-android-debug.apk`. Install it on Android and pair **Debug KDE Connect** with Interlay. Each installed copy of KDE Connect has its own pairing identity, so two active copies can show up as two devices on the Mac.
+The APK is at `kdeconnect-android/build/outputs/apk/debug/kdeconnect-android-debug.apk`. Install it on Android and pair **Interlay Connector** with Interlay. Each installed copy of KDE Connect has its own pairing identity, so two active copies can show up as two devices on the Mac.
 
 ## Sync recent calls over Wi-Fi
 
-On Android, open the paired Mac’s plugin settings, select **Telephony notifier** and enable **Share recent calls with Interlay**. Allow phone and call log access. On the Mac, open Calls and choose **Sync calls**.
+On Android, open the paired Mac’s **Comms** tab, select **Calls** and enable **Share recent calls with Interlay**. Allow phone and call log access. On the Mac, open Calls and choose **Sync calls**.
 
-Sharing starts off. The switch applies to all paired devices with Telephony notifier enabled. They can request the numbers, times and directions of incoming, outgoing and missed calls from the latest 50 call log entries. The companion skips numbers on the plugin’s blocked list. Turning sharing off stops future requests and leaves the existing history on the Mac.
+Sharing starts off. The switch applies to all paired devices with Calls enabled. They can request the numbers, times and directions of incoming, outgoing and missed calls from the latest 50 call log entries. The companion skips numbers on the plugin’s blocked list. Turning sharing off stops future requests and leaves the existing history on the Mac.
 
 Standard KDE Connect users can choose **Sync via Bluetooth** on the Mac. Live alerts work over the paired connection independently of history sync.
 

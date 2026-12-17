@@ -48,6 +48,7 @@ private struct PhoneDriveSection: View {
     @Bindable private var files = PhoneFilesController.shared
     @State private var driveError: String?
     @State private var checking = false
+    @State private var driveOptions = false
 
     private func checkDrive() async {
         checking = true
@@ -66,6 +67,13 @@ private struct PhoneDriveSection: View {
             HStack {
                 Text("Phone drive").font(.headline)
                 Spacer()
+                Button("Drive settings", systemImage: "slider.horizontal.3") { driveOptions = true }
+                    .labelStyle(.iconOnly).help("Drive settings")
+                    .popover(isPresented: $driveOptions) {
+                        Form {
+                            PhoneFilesSection(deviceId: device.id, name: device.name, type: device.deviceType)
+                        }.formStyle(.grouped).frame(width: 420, height: 350)
+                    }
                 ConnectionDot(connected: state == .mounted && driveError == nil)
                 Text(state == .mounted && driveError != nil ? "Storage unavailable" : title(for: state)).font(.caption).foregroundStyle(.secondary)
             }

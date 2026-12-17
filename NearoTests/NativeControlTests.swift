@@ -4,6 +4,13 @@ import Testing
 @testable import Nearo
 
 @MainActor struct NativeControlTests {
+    @Test func workspaceRoutesEverySectionExactlyOnce() {
+        let sections = WorkspaceHub.allCases.flatMap { $0.sections }
+        #expect(Set(sections) == Set(DeviceSection.allCases))
+        #expect(sections.count == DeviceSection.allCases.count)
+        #expect(WorkspaceHub.allCases.map { $0.sections.first } == [.screens, .messages, .files, .commands])
+    }
+
     @Test func ringUsesTheSelectedConnectedDevice() async throws {
         guard #available(macOS 26.0, *) else { return }
         let model = NearoAppModel.mock()

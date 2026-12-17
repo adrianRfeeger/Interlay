@@ -129,6 +129,12 @@ struct NearoApp: App {
 
     var body: some Scene {
         mainWindow
+        Window("Interlay Settings", id: "settings") {
+            InterlayPreferences(model: appModel).nearoMotionPreference()
+        }
+        .defaultSize(width: 760, height: 570)
+        .defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentMinSize)
         WindowGroup("Mirror Android Screen", id: "android-mirror", for: String.self) { $deviceID in
             if let deviceID { AndroidMirrorWindow(deviceID: deviceID) }
         }
@@ -154,7 +160,7 @@ struct NearoApp: App {
         // The AppKit status panel uses the same SwiftUI scene even after its last window closes.
         delegate.mainWindowAction = openWindow
         return Window("Interlay", id: "main") {
-            MainWindowView(appModel: appModel, initialSection: Self.demoSection ?? .overview)
+            MainWindowView(appModel: appModel, initialSection: Self.demoSection ?? .screens)
                 .nearoMotionPreference()
         }
         .defaultSize(width: 1040, height: 700)

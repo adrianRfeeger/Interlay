@@ -20,6 +20,12 @@ struct CommandsPane: View {
             } label: { WorkspaceLabel("Add Command…", .plus) }
             .buttonStyle(.borderedProminent)
         } content: {
+            if device.hasNowPlaying { NowPlayingPanel(device: device) }
+            HStack {
+                Button("Ring Phone", systemImage: "bell") { device.findMyPhone() }
+                Button("Ping", systemImage: "wave.3.right") { device.ping() }
+                if device.canLock { Button("Lock", systemImage: "lock") { device.lockDevice() } }
+            }.buttonStyle(.bordered)
             GlassSection("On this Mac", footer: "Commands run as your user account, so only add ones you trust.") {
                 if device.commands.isEmpty {
                     Label("No commands yet.", systemImage: "terminal")

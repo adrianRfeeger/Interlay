@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum DeviceSection: String, CaseIterable, Identifiable {
-    case overview, messages, calls, photos, contacts, notifications, files, commands
+    case overview, messages, calls, photos, contacts, notifications, files, commands, screens, clipboard, rules
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -18,6 +18,9 @@ enum DeviceSection: String, CaseIterable, Identifiable {
 
     var icon: WorkspaceIcon {
         switch self {
+        case .screens: .monitor
+        case .clipboard: .clipboard
+        case .rules: .settings
         case .overview: .home
         case .messages: .message
         case .calls: .call
@@ -30,7 +33,7 @@ enum DeviceSection: String, CaseIterable, Identifiable {
     }
 
     func isAvailable(for device: DeviceViewModel) -> Bool {
-        device.isConnected || self == .overview ||
+        device.isConnected || self == .overview || (self == .rules && device.status == .offline) ||
             (self == .calls && device.status == .offline && (device.onSyncCalls != nil || !device.calls.isEmpty)) ||
             (self == .photos && !device.photos.isEmpty) ||
             (self == .contacts && !device.contacts.isEmpty)
@@ -40,6 +43,7 @@ enum DeviceSection: String, CaseIterable, Identifiable {
 @Observable private final class WorkspaceNavigation {
     var section: DeviceSection
     var searchText = ""
+    var palette = false
 
     init(section: DeviceSection) { self.section = section }
 
@@ -52,6 +56,7 @@ enum DeviceSection: String, CaseIterable, Identifiable {
 public struct MainWindowView: View {
     @Bindable var appModel: NearoAppModel
     @State private var navigation: WorkspaceNavigation
+    @Environment(\.openWindow) private var openWindow
     @State private var hidesSidebar = false
     @State private var compactSidebarOpen = false
     @State private var clipboardDevice: DeviceViewModel?
@@ -63,7 +68,7 @@ public struct MainWindowView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(appModel: NearoAppModel) {
-        self.init(appModel: appModel, initialSection: .overview)
+        self.init(appModel: appModel, initialSection: .screens)
     }
 
     init(appModel: NearoAppModel, initialSection: DeviceSection) {
@@ -80,7 +85,7 @@ public struct MainWindowView: View {
             let compact = geometry.size.width <= 800
             let showsSidebar = compact ? compactSidebarOpen : !hidesSidebar
             let sidebarAnimation: Animation? = systemReduceMotion || reduceMotion ? nil : .easeInOut(duration: 0.22)
-            let sidebarWidth: CGFloat = geometry.size.width <= 1100 ? 210 : 222
+            let sidebarWidth: CGFloat = 88
             ZStack(alignment: .leading) {
                 HStack(spacing: 0) {
                     if !compact {
@@ -97,7 +102,7 @@ public struct MainWindowView: View {
                 }
                 if compact && showsSidebar {
                     Color.black.opacity(0.18).onTapGesture { compactSidebarOpen = false }
-                    sidebar.frame(width: 222).transition(.move(edge: .leading))
+                    sidebar.frame(width: sidebarWidth).transition(.move(edge: .leading))
                 }
             }
             .animation(sidebarAnimation, value: showsSidebar)
@@ -114,6 +119,17 @@ public struct MainWindowView: View {
         .background { if !reduceTransparency { WorkspaceBackdrop().ignoresSafeArea() } }
         .containerBackground(.clear, for: .window)
         .frame(minWidth: 760, minHeight: 520)
+        .sheet(isPresented: $navigation.palette) {
+            CommandPaletteView(model: appModel, select: select, connect: connect, settings: settings)
+                .environment(\.workspaceTheme, theme)
+        }
+        .onChange(of: appModel.settingsTab, initial: true) { _, tab in
+            if let tab {
+                appModel.preferencesPage = tab
+                appModel.settingsTab = nil
+                openWindow(id: "settings")
+            }
+        }
         .sheet(item: $clipboardDevice) { ClipboardSheet(device: $0) }
         .sheet(isPresented: $appModel.isShowingConnectByIP) {
             ConnectByIPSheet { await appModel.addManualPeer(address: $0) }
@@ -136,26 +152,16 @@ public struct MainWindowView: View {
             AppPresence.windowDidAppear()
         }
         .onDisappear { AppPresence.windowDidDisappear() }
-        .onChange(of: appModel.selectedDeviceId) { navigation.section = .overview; navigation.searchText = "" }
+        .onChange(of: appModel.selectedDeviceId) { navigation.section = .screens; navigation.searchText = "" }
     }
 
-    @ViewBuilder private var detail: some View {
-        ZStack {
-            devicePage
-                .opacity(appModel.settingsTab == nil ? 1 : 0)
-                .disabled(appModel.settingsTab != nil)
-                .accessibilityHidden(appModel.settingsTab != nil)
-            if let tab = appModel.settingsTab {
-                let displayTarget = appModel.selectedDevice.flatMap { device in
-                    VirtualDisplayManager.shared.supportsDisplay(device.id)
-                        ? VirtualDisplayManager.Target.paired(id: device.id, name: device.name) : nil
-                }
-                let mirrorDevice = appModel.selectedDevice.flatMap { device in
-                    device.status != .available && (device.deviceType == .phone || device.deviceType == .tablet) ? device : nil
-                }
-                SettingsView(displayTarget: displayTarget, mirrorDevice: mirrorDevice, viewModel: appModel.settingsModel, webAccess: appModel.webAccess, tab: Binding(get: { appModel.settingsTab ?? tab },
-                                                                            set: { appModel.settingsTab = $0 }))
+    private var detail: some View {
+        VStack(spacing: 0) {
+            if let device = appModel.selectedDevice, device.status != .available {
+                HubSwitcher(device: device, section: visibleSection, select: select)
+                    .id(device.id)
             }
+            devicePage
         }
     }
 
@@ -191,142 +197,12 @@ public struct MainWindowView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    deviceGroup("My devices", devices: appModel.pairedDevices)
-                    if let device = appModel.selectedDevice, device.status != .available {
-                        sidebarHeading(device.name).padding(.top, 18)
-                        ForEach(DeviceSection.allCases) { destination in
-                            sidebarButton(destination.title, icon: destination.icon,
-                                          active: appModel.settingsTab == nil && visibleSection == destination,
-                                          beta: destination == .photos || destination == .calls,
-                                          count: destination == .notifications ? device.notifications.count : 0) {
-                                select(destination)
-                            }
-                            .disabled(!destination.isAvailable(for: device))
-                        }
-                    }
-                    if !appModel.availableDevices.isEmpty {
-                        deviceGroup("Nearby", devices: appModel.availableDevices)
-                            .padding(.top, 18)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Divider().padding(.vertical, 7)
-            sidebarButton("Connect a device", icon: .plus, footer: true, action: connect)
-            sidebarButton("Settings", icon: .settings, active: appModel.settingsTab != nil, footer: true, action: settings)
-        }
-        .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 12)
-        .background(theme.color(.sidebar).opacity(reduceTransparency || compactSidebarOpen ? 1 : 0.23))
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(.separator)
-                .frame(width: 1 / displayScale)
-                .ignoresSafeArea(.container, edges: .vertical)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        DeviceRailView(model: appModel, connect: connect, settings: settings,
+                       select: { device in
+                           appModel.selectedDeviceId = device.id
+                           select(device.isConnected ? .screens : .overview)
+                       }, unpair: { deviceToUnpair = $0 })
     }
-
-    private func sidebarHeading(_ title: String) -> some View {
-        Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            .padding(.horizontal, 9).padding(.bottom, 3)
-    }
-
-    private func deviceGroup(_ title: String, devices: [DeviceViewModel]) -> some View {
-        let devicesByName = Dictionary(grouping: devices, by: { $0.name.folding(options: .caseInsensitive, locale: .current) })
-        return VStack(alignment: .leading, spacing: 2) {
-            sidebarHeading(title)
-            ForEach(devices) { device in
-                let selected = device.id == appModel.selectedDeviceId
-                let nameKey = device.name.folding(options: .caseInsensitive, locale: .current)
-                let hasMatchingName = (devicesByName[nameKey]?.count ?? 0) > 1
-                Button {
-                    appModel.selectedDeviceId = device.id
-                    select(.overview)
-                } label: {
-                    HStack(spacing: 8) {
-                        Group {
-                            if device.deviceType == .phone { WorkspaceIcon.phone.view(22) }
-                            else if device.deviceType == .desktop || device.deviceType == .laptop { WorkspaceIcon.monitor.view(22) }
-                            else { Image(systemName: device.deviceType.systemImageName) }
-                        }
-                        .frame(width: 27).foregroundStyle(selected ? theme.color(.accent) : .secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(device.name).fontWeight(.medium)
-                            HStack(spacing: 4) {
-                                ConnectionDot(connected: device.isConnected)
-                                Text(device.statusLine).font(.system(size: 10)).foregroundStyle(.secondary)
-                            }
-                            if device.isConnected || hasMatchingName {
-                                HStack(spacing: 4) {
-                                    if device.isConnected {
-                                        Text(device.isViaBluetooth ? "Bluetooth" : device.isViaTailscale ? "Tailscale" : "LAN")
-                                            .accessibilityLabel(device.isViaBluetooth ? "Bluetooth" : device.isViaTailscale ? "Tailscale" : "Local network")
-                                    }
-                                    if device.isConnected && hasMatchingName {
-                                        Text(verbatim: "·").accessibilityHidden(true)
-                                    }
-                                    if hasMatchingName {
-                                        Text("ID \(String(device.id.suffix(8)))")
-                                            .monospacedDigit()
-                                            .fixedSize(horizontal: true, vertical: false)
-                                            .help(device.id)
-                                    }
-                                }
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        if selected { WorkspaceSelectionCheck() }
-                    }
-                    .lineLimit(1).padding(.horizontal, 8)
-                    .frame(height: device.isConnected || hasMatchingName ? 55 : 47)
-                    .workspaceSelection(selected)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    if device.isConnected {
-                        Button("Ring Phone") { device.findMyPhone() }
-                        Button("Send Files…") { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
-                        if device.canLock { Button { device.lockDevice() } label: { WorkspaceLabel("Lock", .lock) } }
-                    }
-                    if device.status != .available {
-                        Button("Unpair…", role: .destructive) { deviceToUnpair = device }
-                    }
-                }
-            }
-        }
-    }
-
-    private func sidebarButton(_ title: String, icon: WorkspaceIcon, active: Bool = false,
-                               footer: Bool = false, beta: Bool = false, count: Int = 0, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                icon.view().foregroundStyle(footer && !active ? Color.secondary : theme.color(.accent))
-                Text(title).fontWeight(active ? .semibold : .regular)
-                Spacer()
-                if beta {
-                    Text("Beta")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(theme.color(.accent))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(theme.color(.accent).opacity(0.12), in: Capsule())
-                }
-                if count > 0 { Text(count, format: .number).font(.caption) }
-            }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 9).frame(height: 31)
-            .background(active ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: 6))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
 }
 
 // Keep the toolbar declaration independent of the current section. The title and
@@ -347,10 +223,6 @@ private struct WorkspaceWindowControls: ToolbarContent {
                 Label { Text(showsSidebar ? "Hide sidebar" : "Show sidebar") } icon: { WorkspaceIcon.sidebar.view(17) }
             }
             .help(showsSidebar ? "Hide sidebar" : "Show sidebar")
-            if appModel.settingsTab != nil {
-                Button("Back", systemImage: "chevron.backward") { appModel.settingsTab = nil }
-                    .help("Back")
-            }
         }
         if #available(macOS 26, *) {
             titleItem.sharedBackgroundVisibility(.hidden)
@@ -388,13 +260,12 @@ private struct WorkspaceSectionLabel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(appModel.settingsTab != nil ? "Settings" : appModel.selectedDevice == nil ? "Devices" :
-                    navigation.visibleSection(for: appModel.selectedDevice).title)
+            Text(appModel.selectedDevice?.name ?? "Interlay")
                 .font(.headline)
-            if appModel.settingsTab == nil, let device = appModel.selectedDevice {
+            if let device = appModel.selectedDevice {
                 HStack(spacing: 5) {
                     ConnectionDot(connected: device.isConnected)
-                    Text(device.name)
+                    Text(device.statusLine)
                 }
                 .font(.caption).foregroundStyle(.secondary)
                 .accessibilityLabel("\(device.name), \(device.status.rawValue)")
@@ -413,8 +284,7 @@ private struct WorkspaceToolbarActions: View {
 
     var body: some View {
         let device = appModel.selectedDevice
-        let inSettings = appModel.settingsTab != nil
-        let prompt = inSettings ? nil : navigation.visibleSection(for: device).searchPrompt
+        let prompt = navigation.visibleSection(for: device).searchPrompt
         HStack(spacing: 8) {
             ZStack {
                 if let prompt {
@@ -431,14 +301,16 @@ private struct WorkspaceToolbarActions: View {
                     }
                     .disabled(!device.isConnected)
                 }
+                Button { navigation.palette.toggle() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "command")
+                        Text("K").font(.system(size: 12, weight: .semibold))
+                    }.padding(.horizontal, 10).frame(height: 31)
+                }.buttonStyle(.plain).keyboardShortcut("k").help("Command Bar (⌘K)").accessibilityLabel("Command Bar")
                 button("Settings", .settings, action: settings)
             }
             .glassCapsule()
         }
-        .opacity(inSettings ? 0 : 1)
-        .disabled(inSettings)
-        .allowsHitTesting(!inSettings)
-        .accessibilityHidden(inSettings)
         .transaction { $0.animation = nil }
     }
 
@@ -473,8 +345,8 @@ public struct NearoCommands: Commands {
 
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") {
-                appModel.settingsTab = .general
-                openWindow(id: "main")
+                appModel.preferencesPage = .general
+                openWindow(id: "settings")
                 NSApp.activate()
             }
             .keyboardShortcut(",")
@@ -485,7 +357,7 @@ public struct NearoCommands: Commands {
                 openWindow(id: "main")
                 appModel.isShowingConnectByIP = true
             }
-            .keyboardShortcut("k")
+            .keyboardShortcut("k", modifiers: [.command, .shift])
 
             Button("Look for Devices") { appModel.refreshDiscovery() }
                 .keyboardShortcut("r")

@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
         if (intent.hasExtra("token") && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setTurnScreenOn(true)
         }
-        val root = FrameLayout(this).apply { setBackgroundColor(0xFF111111.toInt()) }
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF081929.toInt()) }
         viewport = FrameLayout(this).apply { addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSurface() } }
         root.addView(viewport, FrameLayout.LayoutParams(-1, -1))
         surface = SurfaceView(this).apply {
@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
         // Keep the Surface available for a new decoder while fully covering
         // the last rendered frame outside an active stream.
         connectionBackground = View(this).apply {
-            setBackgroundColor(0xFF111111.toInt())
+            setBackgroundColor(0xFF081929.toInt())
             isClickable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -84,12 +84,28 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 20, 24, 20)
-            setBackgroundColor(0xE61A1A1A.toInt())
+            val unit = resources.displayMetrics.density
+            val inset = (20 * unit).toInt()
+            setPadding(inset, inset, inset, inset)
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFA16375A.toInt(), 0xFA0A3039.toInt())
+            ).apply {
+                cornerRadius = 24 * unit
+                setStroke(unit.toInt().coerceAtLeast(1), 0x504BE1CA)
+            }
+            addView(TextView(context).apply {
+                text = "Interlay Display"
+                setTextColor(0xFF7CE9D4.toInt())
+                textSize = 21f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, 0, 0, inset / 2)
+            })
         }
-        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 18f }
+        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 16f }
         controls.addView(status)
         touchSwitch = Switch(this).apply {
+            setTextColor(0xFFFFFFFF.toInt())
             text = "Touch control"
             setOnCheckedChangeListener { _, checked ->
                 if (!checked && dragging) receiver?.sendTouch(2, 0f, 0f)
@@ -100,6 +116,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
         controls.addView(touchSwitch)
         reconnectButton = Button(this).apply {
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF72E2CD.toInt())
+            setTextColor(0xFF08283A.toInt())
             text = "Reconnect"
             setOnClickListener {
                 retryDeadline = 0
@@ -108,6 +126,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
         controls.addView(reconnectButton)
         endButton = Button(this).apply {
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF234969.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
             text = "Close"
             setOnClickListener {
                 if (videoVisible) {

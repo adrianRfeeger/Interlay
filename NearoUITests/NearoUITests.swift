@@ -28,12 +28,7 @@ final class NearoUITests: XCTestCase {
         app.launchArguments = ["-NearoDemoData", "-NearoDemoSection", "overview", "-workspaceTheme", "Dracula", "-workspaceAppearance", "dark"]
         app.launch()
 
-        if !app.windows.firstMatch.waitForExistence(timeout: 2) {
-            app.typeKey(",", modifierFlags: .command)
-            let back = app.buttons["Back"].firstMatch
-            XCTAssertTrue(back.waitForExistence(timeout: 4))
-            back.click()
-        }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 8))
         let open = app.buttons["Remote Input"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         if let directory = ProcessInfo.processInfo.environment["NEARO_SNAPSHOT_DIR"] {
@@ -82,12 +77,7 @@ final class NearoUITests: XCTestCase {
                                "-workspaceAppearance", "light", "-nearo.receiveFolder.mock_phone",
                                NSString(string: "~/Downloads/Pixel 10").expandingTildeInPath]
         app.launch()
-        if !app.windows.firstMatch.waitForExistence(timeout: 2) {
-            app.typeKey(",", modifierFlags: .command)
-            let back = app.buttons["Back"].firstMatch
-            XCTAssertTrue(back.waitForExistence(timeout: 4))
-            back.click()
-        }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 8))
         let window = app.windows.firstMatch
         // A neutral surface behind the app keeps the Mac's private desktop
         // and other windows out of the translucent workspace in launch assets.
@@ -121,11 +111,15 @@ final class NearoUITests: XCTestCase {
         window.buttons["Cancel"].firstMatch.click()
 
         window.buttons["Device Settings…"].click()
-        XCTAssertTrue(window.buttons["Back"].waitForExistence(timeout: 4))
-        try shot("live-settings-devices")
-        window.buttons["Back"].click()
+        let settings = app.windows["settings"]
+        XCTAssertTrue(settings.buttons["Devices"].waitForExistence(timeout: 4))
+        try settings.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("live-settings-devices.png"))
+        app.typeKey("w", modifierFlags: .command)
         for section in ["Messages", "Calls", "Contacts", "Notifications", "Files", "Commands", "Photos"] {
-            window.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", section, section + ",")).firstMatch.click()
+            let hub = section == "Commands" ? "4" : ["Files", "Photos"].contains(section) ? "3" : "2"
+            app.typeKey(hub, modifierFlags: .command)
+            let label = ["Notifications": "Alerts", "Files": "Files & Drive", "Commands": "Media & Commands"][section] ?? section
+            window.buttons[label].firstMatch.click()
             try shot("live-" + section.lowercased())
             if section == "Messages" {
                 window.buttons["New message"].firstMatch.click()
@@ -157,27 +151,31 @@ final class NearoUITests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsOpensInsideMainWindowAndReturnsToDevice() throws {
+    func testStandaloneSettingsAndWorkspaceShortcuts() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-NearoDemoData"]
         app.launch()
-
-        let window = app.windows.firstMatch
+        let window = app.windows["main"]
+        let settings = app.windows["settings"]
         let deviceSettings = window.buttons["Device Settings…"]
         XCTAssertTrue(deviceSettings.waitForExistence(timeout: 8))
         deviceSettings.click()
-        XCTAssertTrue(window.buttons["Back"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.windows.count, 1)
-
-        window.buttons["Back"].click()
-        XCTAssertTrue(deviceSettings.waitForExistence(timeout: 3))
+        XCTAssertTrue(settings.buttons["Devices"].waitForExistence(timeout: 4))
+        XCTAssertTrue(window.exists)
+        app.typeKey("w", modifierFlags: .command)
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(window.buttons["Back"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.windows.count, 1)
-
-        window.buttons["Messages"].click()
-        XCTAssertTrue(window.textFields["Search conversations"].waitForExistence(timeout: 3))
-        XCTAssertFalse(window.buttons["Back"].exists)
+        XCTAssertTrue(settings.buttons["General"].waitForExistence(timeout: 4))
+        app.typeKey("w", modifierFlags: .command)
+        for (key, tab) in [("2", "Messages"), ("3", "Files & Drive"), ("4", "Device rules"), ("1", "Overview")] {
+            app.typeKey(key, modifierFlags: .command)
+            XCTAssertTrue(window.buttons[tab].waitForExistence(timeout: 3))
+        }
+        app.typeKey("k", modifierFlags: .command)
+        let field = app.textFields["Search devices and actions"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.typeText("contacts")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(window.toolbars.firstMatch.textFields["Search contacts"].waitForExistence(timeout: 3))
     }
 
     @MainActor
@@ -186,12 +184,7 @@ final class NearoUITests: XCTestCase {
         app.launchArguments = ["-NearoDemoData", "-NearoDemoSection", "contacts", "-workspaceTheme", "Solarized"]
         app.launch()
         let window = app.windows.firstMatch
-        if !window.waitForExistence(timeout: 2) {
-            app.typeKey(",", modifierFlags: .command)
-            let back = window.buttons["Back"]
-            XCTAssertTrue(back.waitForExistence(timeout: 4))
-            back.click()
-        }
+        XCTAssertTrue(window.waitForExistence(timeout: 8))
         let contacts = window.buttons["Contacts"]
         if !contacts.exists && window.buttons["Show sidebar"].exists { window.buttons["Show sidebar"].click() }
         if contacts.exists { contacts.click() }
@@ -205,6 +198,7 @@ final class NearoUITests: XCTestCase {
         picture.name = "Themed contact search"
         picture.lifetime = .keepAlways
         add(picture)
+        app.typeKey("3", modifierFlags: .command)
         window.buttons["Photos"].click()
         let photos = toolbar.textFields["Search photos"]
         XCTAssertTrue(photos.waitForExistence(timeout: 3))
@@ -212,10 +206,12 @@ final class NearoUITests: XCTestCase {
 
         let searchX = photos.frame.minX
         let actionsX = toolbar.buttons["Ring phone"].frame.minX
+        app.typeKey("1", modifierFlags: .command)
         window.buttons["Overview"].click()
         XCTAssertTrue(toolbar.textFields.allElementsBoundByIndex.isEmpty)
         XCTAssertEqual(toolbar.buttons["Ring phone"].frame.minX, actionsX, accuracy: 1)
 
+        app.typeKey("2", modifierFlags: .command)
         for (section, prompt) in [("Calls", "Search calls"), ("Contacts", "Search contacts"), ("Messages", "Search conversations")] {
             window.buttons[section].click()
             let field = toolbar.textFields[prompt]
@@ -246,7 +242,7 @@ final class NearoUITests: XCTestCase {
         app.launchArguments = ["-NearoDemoData"]
         app.launch()
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.windows.firstMatch.buttons["Back"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.windows["settings"].buttons["General"].waitForExistence(timeout: 4))
         let statusItem = app.descendants(matching: .statusItem).firstMatch
         statusItem.click()
         let choose = app.buttons["Devices, Pixel 10"].firstMatch
@@ -255,7 +251,7 @@ final class NearoUITests: XCTestCase {
         XCTAssertFalse(choose.exists)
         app.typeKey(.escape, modifierFlags: [])
         app.buttons["Open Pixel 10 in Interlay"].firstMatch.click()
-        XCTAssertTrue(app.windows.firstMatch.buttons["Device Settings…"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.windows["main"].buttons["Device Settings…"].waitForExistence(timeout: 3))
     }
 
     @MainActor
@@ -264,7 +260,7 @@ final class NearoUITests: XCTestCase {
         app.launchArguments = ["-NearoDemoData"]
         app.launch()
         app.typeKey(",", modifierFlags: .command)
-        let window = app.windows.firstMatch
+        let window = app.windows["settings"]
         window.buttons["Themes"].click()
         let choices = window.radioButtons
         let original = try XCTUnwrap(choices.allElementsBoundByIndex.first {

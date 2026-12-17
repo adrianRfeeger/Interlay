@@ -208,13 +208,8 @@ struct WorkspaceSearch: View {
 struct WorkspaceBrand: View {
     var size: CGFloat = 26
     var body: some View {
-        WorkspaceIcon.nearby.view(size * 0.7).foregroundStyle(.white)
+        Image("NearoLogo").resizable().aspectRatio(contentMode: .fit)
             .frame(width: size, height: size)
-            .background(LinearGradient(colors: [Color(red: 0.44, green: 0.73, blue: 1),
-                                                 Color(red: 0, green: 0.48, blue: 1),
-                                                 Color(red: 0, green: 0.38, blue: 0.84)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: .rect(cornerRadius: size * 0.27))
             .accessibilityHidden(true)
     }
 }

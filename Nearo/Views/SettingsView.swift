@@ -190,7 +190,7 @@ struct FilesSettings: View {
     }
 }
 
-private struct PhoneFilesSection: View {
+struct PhoneFilesSection: View {
     let deviceId: String
     let name: String
     let type: DeviceType
@@ -569,7 +569,8 @@ private struct BluetoothSection: View {
 
 // MARK: - Devices
 
-private struct DevicesSettings: View {
+struct DevicesSettings: View {
+    var selectedID: String? = nil
     @Bindable var viewModel: SettingsViewModel
     @State private var deviceToUnpair: PairedDevice?
 
@@ -582,7 +583,7 @@ private struct DevicesSettings: View {
                 }
             }
 
-            ForEach(viewModel.pairedDevices) { device in
+            ForEach(viewModel.pairedDevices.filter { selectedID == nil || $0.deviceId == selectedID }) { device in
                 Section {
                     Toggle("Share clipboard", isOn: Binding(
                         get: { device.isClipboardSyncEnabled },

@@ -281,7 +281,7 @@ struct SendDropArea: View {
 
 // MARK: - Now playing
 
-private struct NowPlayingPanel: View {
+struct NowPlayingPanel: View {
     @Bindable var device: DeviceViewModel
     @State private var draftVolume: Float = 0.5
     @State private var isEditingVolume = false

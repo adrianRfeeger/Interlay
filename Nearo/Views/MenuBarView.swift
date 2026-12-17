@@ -84,7 +84,7 @@ public struct MenuBarView: View {
                 openMainWindow()
             } chooseDevice: { show(.devices) }
         } else {
-            MenuControl("No Devices", icon: .phone, subtitle: "Open KDE Connect on your phone to pair.",
+            MenuControl("No Devices", icon: .phone, subtitle: "Open Interlay Connector or KDE Connect on your phone to pair.",
                         disclosure: true) { show(.devices) }
         }
         if let device = primary {
@@ -197,7 +197,7 @@ public struct MenuBarView: View {
                 .help(device.statusLine)
             }
             if appModel.allDevices.isEmpty {
-                Text("Open KDE Connect on your phone to pair.")
+                Text("Open Interlay Connector or KDE Connect on your phone to pair.")
                     .foregroundStyle(.secondary).padding(.vertical, 8)
             }
             if let device = appModel.primaryDevice {

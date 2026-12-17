@@ -42,7 +42,7 @@ struct DisplaySessionView: View {
                     .font(.caption)
                 }
                 if manager.phase == .waiting, target.transport == "Wi-Fi" {
-                    Text("On Android, open this Mac in KDE Connect and choose Use as Mac Display.")
+                    Text("On Android, open this Mac in Interlay Connector and choose Use as Mac Display.")
                         .foregroundStyle(.secondary)
                 }
                 Button("Stop Display", role: .destructive) { manager.stop() }

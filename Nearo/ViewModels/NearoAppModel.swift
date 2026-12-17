@@ -38,6 +38,7 @@ public final class NearoAppModel {
     public var incomingPairRequest: PairRequestViewModel?
     public var selectedDeviceId: String?
     @ObservationIgnored lazy var webAccess = WebAccess(model: self)
+    var preferencesPage = SettingsTab.general
     var settingsTab: SettingsTab?
     @ObservationIgnored lazy var settingsModel: SettingsViewModel = {
         #if DEBUG
