@@ -353,7 +353,8 @@ public final class NearoAppModel {
         if vm.isViaTailscale != viaTailscale { vm.isViaTailscale = viaTailscale }
 
         // LAN & Bluetooth addresses
-        let lan = connection.isViaBluetooth ? nil : connection.host
+        if vm.isViaUSB != (connection.route == .usb) { vm.isViaUSB = connection.route == .usb }
+        let lan = connection.route == .network ? connection.host : nil
         if vm.lanAddress != lan { vm.lanAddress = lan }
 
         let btAddr = connection.bluetoothAddress ?? BluetoothService.shared.bluetoothAddress(forDeviceName: vm.name)

@@ -50,7 +50,7 @@ struct WebWorkspace {
     private func summary(_ d: DeviceViewModel) -> Object {
         ["id": d.id, "name": d.name, "type": d.deviceType.rawValue, "status": d.status.rawValue, "online": d.isConnected,
          "statusLine": d.statusLine, "battery": d.batteryPercent as Any, "charging": d.isCharging, "network": d.networkType ?? "",
-         "connection": d.isViaBluetooth ? "Bluetooth" : d.isViaTailscale ? "Tailscale" : "Wi-Fi", "canLock": d.canLock,
+         "connection": d.transportName, "canLock": d.canLock,
          "canSyncCalls": d.status != .available && d.onSyncCalls != nil,
          "calls": d.status == .available ? 0 : d.calls.count, "contacts": d.contacts.count, "photos": d.photos.count, "commands": d.commands.count, "notifications": d.notifications.count,
          "awaiting": d.isAwaitingPairing, "pairCode": d.pairingVerificationCode ?? ""]

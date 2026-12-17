@@ -54,7 +54,7 @@ struct DeviceRailView: View {
 
     private func tile(_ device: DeviceViewModel) -> some View {
         let selected = model.selectedDeviceId == device.id
-        let transport = device.isViaBluetooth ? "BT" : device.isViaTailscale ? "TS" : "LAN"
+        let transport = device.isViaUSB ? "USB" : device.isViaBluetooth ? "BT" : device.isViaTailscale ? "TS" : "LAN"
         let accent = theme.color(.accent)
         return Button { select(device) } label: {
             VStack(spacing: 5) {
@@ -195,6 +195,7 @@ struct HubSwitcher: View {
             .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().stroke(.primary.opacity(0.09)))
             HStack(spacing: 5) {
+                ConnectionPicker(device: device)
                 ForEach(section.hub.sections) { tab in
                     Button { select(tab) } label: {
                         Text(tab.tabTitle).font(.system(size: 12, weight: .medium))

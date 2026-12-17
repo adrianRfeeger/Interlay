@@ -10,6 +10,13 @@ sign_nearo_app() {
   local app=$1 root=$2
   shift 2
   local code name
+  # Optional independently built helper with its corresponding distribution notices.
+  if [[ -n "${INTERLAY_ADB_HELPER:-}" ]]; then
+    [[ -x "$INTERLAY_ADB_HELPER" && -f "${INTERLAY_ADB_NOTICES:-}" ]] || return 1
+    mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources" || return 1
+    install -m 755 "$INTERLAY_ADB_HELPER" "$app/Contents/Helpers/adb" || return 1
+    install -m 644 "$INTERLAY_ADB_NOTICES" "$app/Contents/Resources/ADB-NOTICES.txt" || return 1
+  fi
   for code in "$app"/Contents/Frameworks/*.framework(N) "$app"/Contents/Helpers/*(N); do
     codesign --force "$@" "$code" || return 1
   done

@@ -10,7 +10,7 @@ public final class VirtualDisplayPlugin: NearoPlugin, @unchecked Sendable {
     public func onDisconnected(connection: DeviceConnection) {}
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard connection.pairState == .paired, !connection.isViaBluetooth,
+        guard connection.pairState == .paired, connection.route == .network,
               let id = connection.peerDeviceInfo?.deviceId,
               let action = packet.string(for: "action") else { return }
         let token = packet.string(for: "token")

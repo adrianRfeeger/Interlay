@@ -114,8 +114,11 @@ public final class DeviceConnection: @unchecked Sendable {
     public let port: Int
     public let isOutgoing: Bool
     public var targetDeviceId: String?
-    public var bluetoothAddress: String?
-    public var isViaBluetooth: Bool = false
+    public let bluetoothAddress: String?
+    public nonisolated var isViaBluetooth: Bool { bluetoothAddress != nil }
+    let usbSerial: String?
+    var releaseRoute: (() -> Void)?
+    var route: ConnectorRoute { usbSerial != nil ? .usb : isViaBluetooth ? .bluetooth : .network }
 
     public private(set) var peerDeviceInfo: DeviceInfo?
     public private(set) var peerCertificateFingerprint: String?
@@ -138,7 +141,11 @@ public final class DeviceConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var isClosed = false
 
-    public init(host: String, port: Int, targetDeviceId: String? = nil, isOutgoing: Bool) {
+    public init(host: String, port: Int, targetDeviceId: String? = nil, isOutgoing: Bool,
+                usbSerial: String? = nil, bluetoothAddress: String? = nil) {
+        precondition(usbSerial == nil || bluetoothAddress == nil)
+        self.usbSerial = usbSerial
+        self.bluetoothAddress = bluetoothAddress
         self.host = host
         self.port = port
         self.targetDeviceId = targetDeviceId
@@ -147,6 +154,8 @@ public final class DeviceConnection: @unchecked Sendable {
     }
 
     public init(socketFD: Int32, host: String, port: Int) {
+        self.usbSerial = nil
+        self.bluetoothAddress = nil
         self.host = host
         self.port = port
         self.isOutgoing = false
@@ -166,7 +175,8 @@ public final class DeviceConnection: @unchecked Sendable {
     public func connect() {
         connectionQueue.async { [self] in
             if self.isOutgoing {
-                self.performOutgoingConnection()
+                if self.socketFD >= 0 { self.beginOutgoingHandshake() }
+                else { self.performOutgoingConnection() }
             } else {
                 self.performIncomingHandshake()
             }
@@ -216,6 +226,17 @@ public final class DeviceConnection: @unchecked Sendable {
         self.socketFD = fd
         NearoLog("[DeviceConnection] TCP connection established to \(host):\(port)")
 
+        beginOutgoingHandshake()
+    }
+
+    func attachBluetoothSocket(_ fd: Int32) {
+        precondition(socketFD < 0 && isOutgoing)
+        socketFD = fd
+
+    }
+
+    private func beginOutgoingHandshake() {
+        let fd = socketFD
         // Send initial plaintext connection packet
         guard let targetId = targetDeviceId else {
             NearoLog("[DeviceConnection] Missing targetDeviceId for outgoing connection")
@@ -319,7 +340,8 @@ public final class DeviceConnection: @unchecked Sendable {
         setupReadSource()
 
         // Send full encrypted identity packet
-        let fullIdentity = DeviceIdentity.shared.toDeviceInfo().toFullIdentityPacket()
+        var fullIdentity = DeviceIdentity.shared.toDeviceInfo().toFullIdentityPacket()
+        fullIdentity.body["interlayTransport"] = AnyCodable(route.rawValue)
         send(packet: fullIdentity)
     }
 
@@ -409,6 +431,14 @@ public final class DeviceConnection: @unchecked Sendable {
         // Handshake stage: receiving full encrypted identity
         if peerDeviceInfo == nil, packet.type == "kdeconnect.identity" {
             if let info = DeviceInfo.from(packet: packet) {
+                if route != .network {
+                    guard info.deviceId == targetDeviceId,
+                          let pin = TrustStore.shared.pairedDevice(for: info.deviceId)?.certificateFingerprint,
+                          SocketTLS.fingerprintsMatch(peerCertificateFingerprint, pin) else {
+                        disconnect()
+                        return
+                    }
+                }
                 self.peerDeviceInfo = info
                 checkTrustStatus()
                 NearoLog("[DeviceConnection] Received full identity from \(info.deviceName) (\(info.deviceId))")

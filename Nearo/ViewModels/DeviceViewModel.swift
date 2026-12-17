@@ -83,6 +83,8 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var isViaTailscale = false
     /// Connected through Bluetooth RFCOMM.
     public var isViaBluetooth = false
+    var isViaUSB = false
+    var transportName: String { isViaUSB ? "USB" : isViaBluetooth ? "Bluetooth" : isViaTailscale ? "Tailscale" : "Wi-Fi" }
     /// Connected LAN IP or host address.
     public var lanAddress: String?
     /// Bluetooth MAC address.

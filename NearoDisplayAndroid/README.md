@@ -1,6 +1,6 @@
-# Android display companion
+# Interlay Connector for Android
 
-The KDE Connect patch adds Wi-Fi display extension and Android screen mirroring to the paired-device app. Mirroring and remote control require this build of KDE Connect. The standalone receiver in this directory is for USB display extension.
+One Android app handles network, USB and experimental Bluetooth connections. Use the same Interlay pairing for all three. The USB receiver lives inside the connector.
 
 ## Build the patched KDE Connect APK
 
@@ -16,6 +16,7 @@ git -C kdeconnect-android apply ../NearoDisplayAndroid/calls.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/interlay.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/workspace.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/connector.patch
+git -C kdeconnect-android apply ../NearoDisplayAndroid/transports.patch
 (cd kdeconnect-android && ./gradlew assembleDebug)
 ```
 
@@ -29,9 +30,22 @@ Sharing starts off. The switch applies to all paired devices with Calls enabled.
 
 Standard KDE Connect users can choose **Sync via Bluetooth** on the Mac. Live alerts work over the paired connection independently of history sync.
 
-## Build the standalone USB receiver
+## Choose a connection
 
-Open `NearoDisplayAndroid` in Android Studio and build the debug APK, or run `gradle assembleDebug` in this directory. The APK is at `app/build/outputs/apk/debug/app-debug.apk`. USB display extension uses Android platform-tools and requires the tablet to authorize USB debugging.
+Pair over the local network first. On the Mac, click the connection label beneath the workspace tabs. The choice is saved for each paired device.
+
+- **Auto** keeps an active connection. After a successful USB connection it can retry the cable when offline and prefer that cable for display extension. Network control and USB display can run together.
+- **Wi-Fi** uses the network connection, including reachable wired LAN and Tailscale routes.
+- **USB** requires a data cable. Enable USB debugging on Android and approve only a Mac you trust. ADB authorisation gives the Mac broad access beyond Interlay. Launch the connector, select USB on the Mac, then start display extension from Screens & Input. Starting USB display extension wakes the tablet without unlocking it. Storage and transfers use temporary port mappings. The connector verifies the paired Mac for display sessions. A separate display APK is unnecessary.
+- **Bluetooth** is experimental. Pair the devices in system settings. Enable Bluetooth in Interlay Settings on the Mac and choose Bluetooth for the paired device. On Android, open the paired Mac’s menu, choose Connect via Bluetooth and select that Mac. Approve Nearby devices if prompted. Use USB or Wi-Fi for video, files and phone storage. Bluetooth call history is a separate feature.
+
+Manual choices stay selected if a link drops. Switch to Auto to allow another route. Finish ongoing transfers before switching. The app does not promise seamless resumption.
+
+## ADB on macOS
+
+USB needs the adb executable from Android Platform Tools. The full SDK is only needed to build Android. Interlay looks in its signed Helpers folder first, then in the user’s Android SDK and Homebrew locations.
+
+For a packaged build, provide an independently licensed executable in `INTERLAY_ADB_HELPER` and its notices in `INTERLAY_ADB_NOTICES`. The signing script embeds both and signs the executable with the app. Verify the helper’s licences, dependencies and architectures before distribution. The repository contains no adb binary.
 
 ## Pointer handoff
 

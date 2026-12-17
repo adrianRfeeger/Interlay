@@ -8,7 +8,7 @@ Interlay uses the [KDE Connect](https://github.com/KDE/kdeconnect-kde) protocol 
 
 [Build the Mac app](#build-from-source) and install the [patched Android companion](NearoDisplayAndroid/README.md) for display sharing and recent call history. Standard KDE Connect also works for basic pairing, messages and file sharing.
 
-Put both devices on the same Wi-Fi network. Request pairing from either device, compare the verification codes and accept. Select the phone in Interlay to open its Overview.
+Put both devices on the same Wi-Fi network. Request pairing from either device, compare the verification codes and accept. Select the device in Interlay. Click the connection label below the workspace tabs to choose Auto, Wi-Fi, USB or Bluetooth. See [connection setup and limits](NearoDisplayAndroid/README.md#choose-a-connection).
 
 ## What you can do
 
@@ -16,9 +16,9 @@ Put both devices on the same Wi-Fi network. Request pairing from either device, 
 | --- | --- |
 | **Messages and contacts** | Pick up an SMS thread or start one from a contact. Choose the sending SIM on supported dual-SIM phones. |
 | **Notifications and calls** | Reply from a supported banner, copy a verification code, silence an incoming call, or review call history. Sync recent calls over Wi-Fi with the [patched companion](NearoDisplayAndroid/README.md#sync-recent-calls-over-wi-fi) or manually over Bluetooth with standard KDE Connect. |
-| **Files and photos** | Transfer files between Mac and Android over Wi-Fi. Browse phone storage in Finder, right-click files to send them (turn on **Settings → Permissions → Finder menu**), use the Share menu, or save photos from the gallery. Received shares default to `~/Downloads`. Choose a folder for each phone in **Settings → Devices**. |
+| **Files and photos** | Transfer files between Mac and Android over Wi-Fi or USB. Browse phone storage in Finder, right-click files to send them (turn on **Settings → Permissions → Finder menu**), use the Share menu, or save photos from the gallery. Received shares default to `~/Downloads`. Choose a folder for each phone in **Settings → Devices**. |
 | **Remote Input** | Open **Overview → Remote Input** to move, click, scroll and send text to Android. Press **Option‑X** to unlock the pointer. You can also use the phone as a trackpad, keyboard or presentation remote for the Mac. |
-| **Displays** | Extend your Mac onto an Android device or mirror Android in a Mac window. Overview has both shortcuts. Set the mirror codec, resolution, frame rate and control mode in **Settings → Mirroring**. Wi-Fi extension and mirroring require the [patched Android companion](NearoDisplayAndroid/README.md). |
+| **Displays** | Extend your Mac onto an Android device or mirror Android in a Mac window. Overview has both shortcuts. Set the mirror codec, resolution, frame rate and control mode in **Settings → Mirroring**. USB and Wi-Fi display sessions use [Interlay Connector](NearoDisplayAndroid/README.md). |
 | **Media and clipboard** | Control playback and volume, share text between devices, or ring a misplaced phone. |
 | **Widgets and controls** | Pin a device to a desktop widget or follow the selected phone. Add Interlay’s actions in Control Center on macOS 26. |
 | **Browser workspace** | In **Settings → General → Web access**, open the private workspace in a browser on the same Mac. |

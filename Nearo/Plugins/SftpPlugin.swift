@@ -38,6 +38,7 @@ nonisolated public final class SftpPlugin: NearoPlugin, @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private var usbMappings: [String: USBPayloadMapping] = [:]
     private var connections: [String: DeviceConnection] = [:]
     private var waiters: [String: [UUID: CheckedContinuation<Credentials, Error>]] = [:]
 
@@ -45,7 +46,7 @@ nonisolated public final class SftpPlugin: NearoPlugin, @unchecked Sendable {
 
     public func onConnected(connection: DeviceConnection) {
         guard let id = connection.peerDeviceInfo?.deviceId else { return }
-        lock.withLock { connections[id] = connection }
+        lock.withLock { connections[id] = connection; usbMappings[id] = nil }
     }
 
     public func onDisconnected(connection: DeviceConnection) {
@@ -53,6 +54,7 @@ nonisolated public final class SftpPlugin: NearoPlugin, @unchecked Sendable {
         let pending = lock.withLock { () -> [CheckedContinuation<Credentials, Error>] in
             guard connections[id] === connection else { return [] }
             connections.removeValue(forKey: id)
+            usbMappings[id] = nil
             return Array((waiters.removeValue(forKey: id) ?? [:]).values)
         }
         pending.forEach { $0.resume(throwing: RequestError.notConnected) }
@@ -87,8 +89,9 @@ nonisolated public final class SftpPlugin: NearoPlugin, @unchecked Sendable {
     /// Starts the phone's SFTP server and returns fresh login details.
     public func requestCredentials(deviceId: String) async throws -> Credentials {
         guard let connection = lock.withLock({ connections[deviceId] }) else { throw RequestError.notConnected }
+        guard !connection.isViaBluetooth else { throw RequestError.refused("Use USB or Wi-Fi for phone storage.") }
         let token = UUID()
-        return try await withCheckedThrowingContinuation { continuation in
+        let credentials: Credentials = try await withCheckedThrowingContinuation { continuation in
             let first = lock.withLock { () -> Bool in
                 defer { waiters[deviceId, default: [:]][token] = continuation }
                 return waiters[deviceId]?.isEmpty ?? true
@@ -101,6 +104,16 @@ nonisolated public final class SftpPlugin: NearoPlugin, @unchecked Sendable {
                 lock.withLock { self.waiters[deviceId]?.removeValue(forKey: token) }?
                     .resume(throwing: RequestError.timedOut)
             }
+        }
+        guard let serial = connection.usbSerial else { return credentials }
+        let mapping = try await Task.detached {
+            try USBPayloadMapping(serial: serial, remote: credentials.port, reverse: false)
+        }.value
+        return try lock.withLock {
+            guard connections[deviceId] === connection else { throw RequestError.notConnected }
+            if usbMappings[deviceId]?.remotePort != credentials.port { usbMappings[deviceId] = mapping }
+            return Credentials(address: "127.0.0.1", port: usbMappings[deviceId]?.port ?? mapping.port,
+                               user: credentials.user, password: credentials.password, volumes: credentials.volumes)
         }
     }
 }

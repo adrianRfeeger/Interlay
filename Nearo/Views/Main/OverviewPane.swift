@@ -104,7 +104,7 @@ struct OverviewPane: View {
 
                     HStack(spacing: 5) {
                         WorkspaceIcon.shield.view(13)
-                        Text(device.isViaTailscale ? "Connected through Tailscale." : device.isViaBluetooth ? "Connected over Bluetooth." : "Your devices communicate directly over the local network.")
+                        Text(device.isViaUSB ? "Connected via USB." : device.isViaTailscale ? "Connected through Tailscale." : device.isViaBluetooth ? "Connected over Bluetooth." : "Your devices communicate directly over the local network.")
                     }
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 26)
@@ -140,14 +140,15 @@ struct OverviewPane: View {
                         }.help(device.isCharging ? "Charging" : "Battery level")
                     }
                     HStack(spacing: 4) {
-                        if !device.isViaBluetooth { WorkspaceIcon.wifi.view(16) }
-                        Text(device.isViaBluetooth ? "Bluetooth" : device.isViaTailscale ? "Tailscale" : "Wi-Fi")
+                        if device.isViaUSB { Image(systemName: "cable.connector") }
+                        else if !device.isViaBluetooth { WorkspaceIcon.wifi.view(16) }
+                        Text(device.transportName)
                     }
                     if let network = device.networkType, !network.isEmpty {
                         HStack(spacing: 4) { WorkspaceIcon.signal.view(16); Text(network) }
                     }
                 }.font(.callout).padding(.top, 7)
-                Text(device.isViaBluetooth ? "Connected over Bluetooth" : device.isViaTailscale ? "Connected over Tailscale" : "Connected over your local network")
+                Text("Connected over " + device.transportName)
                     .font(.caption).foregroundStyle(.secondary)
                     .help([device.lanAddress, device.bluetoothAddress].compactMap { $0 }.joined(separator: " · "))
             }

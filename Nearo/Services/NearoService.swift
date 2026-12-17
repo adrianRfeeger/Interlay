@@ -101,12 +101,14 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         }
         startTailscaleDiscovery()
         BluetoothService.shared.start()
+        ConnectorRoutes.shared.start()
         NearoLog("[NearoService] Service started successfully.")
     }
 
     public func stop() {
         guard isRunning else { return }
         isRunning = false
+        ConnectorRoutes.shared.stop()
 
         udpDiscovery.stop()
         mdnsDiscovery.stop()
@@ -121,9 +123,13 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         BluetoothService.shared.stop()
 
         for conn in connectedDevices.values {
+            conn.releaseRoute?()
+            conn.releaseRoute = nil
             conn.disconnect()
         }
         for conn in pendingConnections.values {
+            conn.releaseRoute?()
+            conn.releaseRoute = nil
             conn.disconnect()
         }
         pendingConnections.removeAll()
@@ -205,6 +211,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     /// A phone isn't reachable for about a second after rejoining, and macOS can mark
     /// its address down for 20 s (net.link.ether.inet.host_down_time), hence the schedule.
     private func reachOut(to deviceId: String, host: String) {
+        guard ConnectorRoute.preference(deviceId).permits(.network, current: nil) else { return }
         let key = "\(deviceId)@\(host)"
         guard !isDeviceConnected(deviceId: deviceId), reachOutTasks[key] == nil else { return }
         NearoLog("[NearoService] Reaching out to \(deviceId) at \(host)")
@@ -241,7 +248,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
 
     // MARK: - Connection Management
     public func connect(to deviceId: String, host: String, port: Int) {
-        guard connectedDevices[deviceId] == nil else { return }
+        guard ConnectorRoute.preference(deviceId).permits(.network, current: nil), connectedDevices[deviceId] == nil else { return }
         let key = "out_\(deviceId)"
         guard pendingConnections[key] == nil else { return }
 
@@ -254,12 +261,40 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         connection.connect()
     }
 
+    func connectBridge(_ connection: DeviceConnection, id: String) {
+        let key = "bridge_" + id
+        if let old = pendingConnections[key] { old.disconnect() }
+        pendingConnections[key] = connection
+        connection.delegate = self
+        connection.connect()
+        Task { [weak self, weak connection] in
+            try? await Task.sleep(for: .seconds(14))
+            if let connection, self?.pendingConnections[key] === connection { connection.disconnect() }
+        }
+    }
+
     // MARK: - DeviceConnectionDelegate
     nonisolated public func deviceConnectionDidConnect(_ connection: DeviceConnection) {
         Task { @MainActor in
             guard let id = connection.peerDeviceInfo?.deviceId else { return }
-            self.connectingDeviceIds.remove(id)
-            self.pendingConnections.removeValue(forKey: "out_\(id)")
+            if connection.route != .network {
+                guard self.pendingConnections["bridge_" + id] === connection else {
+                    connection.disconnect()
+                    return
+                }
+                self.pendingConnections["bridge_" + id] = nil
+            }
+            guard self.isRunning, !connection.isDisconnected,
+                  ConnectorRoute.preference(id).permits(connection.route, current: self.connectedDevices[id]?.route),
+                  connection.pairState == .paired || self.connectedDevices[id]?.pairState != .paired else {
+                connection.disconnect()
+                return
+            }
+            ConnectorRoutes.shared.connected(connection, id: id)
+            if self.pendingConnections["out_" + id] === connection {
+                self.connectingDeviceIds.remove(id)
+                self.pendingConnections["out_" + id] = nil
+            }
             self.pendingConnections.removeValue(forKey: "in_\(connection.host):\(connection.port)")
 
             self.connectionLock.withLock {
@@ -267,7 +302,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
                 self.activeHosts[id] = connection.host
                 self.activeConnections[id] = connection
             }
-            self.udpDiscovery.noteHost(connection.host, belongsTo: id)
+            if connection.route == .network { self.udpDiscovery.noteHost(connection.host, belongsTo: id) }
 
             if let old = self.connectedDevices[id], old !== connection {
                 NearoLog("[NearoService] Seamlessly replacing previous connection to \(id) with new active connection.")
@@ -292,10 +327,18 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
 
     nonisolated public func deviceConnectionDidDisconnect(_ connection: DeviceConnection, error: Error?) {
         Task { @MainActor in
+            connection.releaseRoute?()
+            connection.releaseRoute = nil
+            if let target = connection.targetDeviceId, self.pendingConnections["bridge_" + target] === connection {
+                self.pendingConnections["bridge_" + target] = nil
+                ConnectorRoutes.shared.failed(target)
+            }
             let id = connection.peerDeviceInfo?.deviceId ?? connection.targetDeviceId
             if let id = id {
-                self.connectingDeviceIds.remove(id)
-                self.pendingConnections.removeValue(forKey: "out_\(id)")
+                if self.pendingConnections["out_" + id] === connection {
+                    self.connectingDeviceIds.remove(id)
+                    self.pendingConnections["out_" + id] = nil
+                }
                 if self.connectedDevices[id] === connection {
                     self.connectionLock.withLock {
                         self.activeDeviceIds.remove(id)
@@ -303,6 +346,9 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
                         self.activeConnections[id] = nil
                     }
                     self.connectedDevices.removeValue(forKey: id)
+                    if connection.route != .network, ConnectorRoute.preference(id) == .automatic {
+                        self.refreshDiscovery(thorough: false)
+                    }
                     self.deactivatePlugins(for: connection)
                     NearoLog("[NearoService] Disconnected from \(connection.peerDeviceInfo?.deviceName ?? id)")
                     // After a short drop the device is often back before its old connection times out.
@@ -320,7 +366,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
             // directly to the peer so it can dial back. Upstream does the same on any
             // connection error, and it is what makes pairing work on networks where
             // inbound connections to one of the two devices are blocked.
-            if connection.isOutgoing, connection.peerDeviceInfo == nil {
+            if connection.route == .network, connection.isOutgoing, connection.peerDeviceInfo == nil {
                 if let deviceId = connection.targetDeviceId {
                     NearoLog("[NearoService] Outgoing connection to \(connection.host) failed; inviting a reverse connection")
                     self.reachOut(to: deviceId, host: connection.host)
@@ -337,6 +383,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
 
     nonisolated public func deviceConnection(_ connection: DeviceConnection, didReceivePacket packet: NetworkPacket) {
         Task { @MainActor in
+            guard let id = connection.peerDeviceInfo?.deviceId, self.connectedDevices[id] === connection else { return }
             for plugin in self.plugins {
                 if plugin.supportedPacketTypes.contains(packet.type) {
                     plugin.handlePacket(connection: connection, packet: packet)
@@ -346,7 +393,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
 
         // A packet may announce a binary payload that follows on a separate TLS
         // connection. Fetch it in the background and deliver the bytes separately.
-        guard let size = packet.payloadSize, size > 0 else { return }
+        guard !connection.isViaBluetooth, let size = packet.payloadSize, size > 0 else { return }
         // Notification artwork is small. Reject oversized announcements before
         // opening a payload socket or consuming disk space; text still arrives.
         if packet.type == "kdeconnect.notification",
@@ -358,6 +405,29 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         }
         NearoLog("[NearoService] \(packet.type) announced \(size) bytes; fetching from \(connection.host):\(port)")
 
+        if let serial = connection.usbSerial {
+            Task.detached { [weak self] in
+                do {
+                    let mapping = try USBPayloadMapping(serial: serial, remote: port, reverse: false)
+                    guard !connection.isDisconnected else { return }
+                    self?.download(packet, connection: connection, port: mapping.port, size: size, mapping: mapping)
+                } catch {
+                    await self?.payloadFailed(packet, connection: connection, error: error)
+                }
+            }
+        } else {
+            download(packet, connection: connection, port: port, size: size, mapping: nil)
+        }
+    }
+
+    private func payloadFailed(_ packet: NetworkPacket, connection: DeviceConnection, error: Error) {
+        for plugin in plugins where plugin.supportedPacketTypes.contains(packet.type) {
+            plugin.handlePayloadFailure(connection: connection, packet: packet, error: error)
+        }
+    }
+
+    nonisolated private func download(_ packet: NetworkPacket, connection: DeviceConnection, port: UInt16,
+                                      size: Int64, mapping: USBPayloadMapping?) {
         PayloadDownloader.download(
             host: connection.host,
             port: port,
@@ -371,7 +441,8 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
                     }
                 }
             },
-            completion: { [weak self] result in
+            completion: { [weak self, mapping] result in
+                withExtendedLifetime(mapping) {}
                 Task { @MainActor in
                     guard let self else { return }
                     let interested = self.plugins.filter { $0.supportedPacketTypes.contains(packet.type) }
@@ -490,6 +561,8 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     }
 
     public func unpair(deviceId: String) {
+        UserDefaults.standard.removeObject(forKey: "interlay.route." + deviceId)
+        UserDefaults.standard.removeObject(forKey: "display.usbReceiver." + deviceId)
         telephonyPlugin.history.forget(deviceId)
         contactsPlugin.forget(deviceId: deviceId)
         dismissPairingRequestNotification(deviceId: deviceId)

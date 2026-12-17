@@ -25,6 +25,9 @@ struct MirrorSettingsView: View {
                 } else if display.isActive {
                     Text("Stop Extend Mac Display before mirroring Android.")
                         .foregroundStyle(.secondary)
+                } else if device.isConnected && device.isViaBluetooth {
+                    Text("Use USB or Wi-Fi for screen mirroring.")
+                        .foregroundStyle(.secondary)
                 } else if AndroidMirror.supports(device.id) {
                     Button("Mirror Android Screen") {
                         if mirror.start(device.id) {

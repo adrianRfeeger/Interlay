@@ -3,21 +3,21 @@
 //  Nearo
 //
 //  Bluetooth Link Provider (Beta) for Nearo.
-//  Provides KDE Connect RFCOMM service discovery and connection handling.
+//  Provides Interlay RFCOMM service discovery and connection handling.
 //  Disabled by default.
 //
 
 import Foundation
 import Combine
-import IOBluetooth
+@preconcurrency import IOBluetooth
 import CoreBluetooth
 
 @MainActor
 public final class BluetoothService: NSObject, ObservableObject, @unchecked Sendable {
     public static let shared = BluetoothService()
 
-    /// KDE Connect official RFCOMM 128-bit service UUID
-    public static let kdeConnectServiceUUIDString = "185f3df4-3268-4e3f-9fca-d4d5059915bd"
+    /// Interlay uses its own framed TLS stream, separate from KDE Connect.
+    public static let interlayServiceUUIDString = "d693aa08-843a-4bd7-a55b-25f973b66c34"
 
     public static let userDefaultsKey = "nearo_bluetooth_enabled"
 
@@ -32,6 +32,8 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
     private var rfcommNotification: IOBluetoothUserNotification?
     private var sdpServiceRecord: IOBluetoothSDPServiceRecord?
     private var activeChannels: [IOBluetoothRFCOMMChannel] = []
+    private var headers: [ObjectIdentifier: Data] = [:]
+    private var bridges: [ObjectIdentifier: Int32] = [:]
     private var pollTimer: Timer?
 
     private let authorization: () -> CBManagerAuthorization
@@ -186,7 +188,7 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
             direction: kIOBluetoothUserNotificationChannelDirectionIncoming
         )
 
-        // 2. Publish SDP Service Record for KDE Connect
+        // 2. Publish SDP Service Record for Interlay
         publishSDPServiceRecord()
 
         isListening = (rfcommNotification != nil)
@@ -205,6 +207,9 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
             sdpServiceRecord = nil
         }
 
+        for fd in bridges.values { shutdown(fd, SHUT_RDWR) }
+        bridges.removeAll()
+        headers.removeAll()
         for channel in activeChannels {
             channel.close()
         }
@@ -217,11 +222,9 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
     private func publishSDPServiceRecord() {
         guard sdpServiceRecord == nil else { return }
 
-        // UUID: 185f3df4-3268-4e3f-9fca-d4d5059915bd
-        let uuidBytes: [UInt8] = [
-            0x18, 0x5f, 0x3d, 0xf4, 0x32, 0x68, 0x4e, 0x3f,
-            0x9f, 0xca, 0xd4, 0xd5, 0x05, 0x99, 0x15, 0xbd
-        ]
+        // UUID: d693aa08-843a-4bd7-a55b-25f973b66c34
+        var uuid = UUID(uuidString: Self.interlayServiceUUIDString)!.uuid
+        let uuidBytes = withUnsafeBytes(of: &uuid) { Array($0) }
 
         let dict: [String: Any] = [
             "0001 - ServiceClassIDList": [
@@ -231,12 +234,12 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
                 [IOBluetoothSDPUUID(uuid16: 0x0100)!], // L2CAP
                 [IOBluetoothSDPUUID(uuid16: 0x0003)!, UInt8(rfcommChannelID)] // RFCOMM Channel
             ],
-            "0100 - ServiceName*": "KDE Connect"
+            "0100 - ServiceName*": "Interlay"
         ]
 
         if let record = IOBluetoothSDPServiceRecord.publishedServiceRecord(with: dict) {
             sdpServiceRecord = record
-            NearoLog("[Bluetooth] Published KDE Connect SDP service record.")
+            NearoLog("[Bluetooth] Published Interlay SDP service record.")
         } else {
             NearoLog("[Bluetooth] Warning: Failed to publish SDP service record.")
         }
@@ -269,6 +272,13 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
 
     @objc private func rfcommChannelOpened(notification: IOBluetoothUserNotification, channel: IOBluetoothRFCOMMChannel) {
         NearoLog("[Bluetooth] Incoming RFCOMM channel opened from: \(channel.getDevice()?.nameOrAddress ?? "Unknown")")
+        guard channel.getDevice()?.isPaired() == true else { channel.close(); return }
+        let key = ObjectIdentifier(channel)
+        headers[key] = Data()
+        Task { [weak self, weak channel] in
+            try? await Task.sleep(for: .seconds(10))
+            if let channel, self?.headers.removeValue(forKey: key) != nil { channel.close() }
+        }
         channel.setDelegate(self)
         activeChannels.append(channel)
 
@@ -305,6 +315,10 @@ extension BluetoothService: IOBluetoothRFCOMMChannelDelegate {
 
     public func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
         NearoLog("[Bluetooth] RFCOMM channel closed.")
+        guard let rfcommChannel else { return }
+        let key = ObjectIdentifier(rfcommChannel)
+        headers[key] = nil
+        if let fd = bridges.removeValue(forKey: key) { shutdown(fd, SHUT_RDWR) }
         activeChannels.removeAll { $0 == rfcommChannel }
         if let addr = rfcommChannel.getDevice()?.addressString {
             connectedBluetoothAddresses.remove(addr)
@@ -313,12 +327,70 @@ extension BluetoothService: IOBluetoothRFCOMMChannelDelegate {
 
     public func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {
         guard dataLength > 0, let dataPointer = dataPointer else { return }
-        let data = Data(bytes: dataPointer, count: dataLength)
-        NearoLog("[Bluetooth] Received \(data.count) bytes on RFCOMM channel.")
+        guard let channel = rfcommChannel else { return }
+        let key = ObjectIdentifier(channel)
+        var data = Data(bytes: dataPointer, count: dataLength)
+        if var header = headers[key] {
+            header.append(data)
+            guard let newline = header.firstIndex(of: 10) else {
+                if header.count > 512 { channel.close() } else { headers[key] = header }
+                return
+            }
+            headers[key] = nil
+            let fields = String(decoding: header.prefix(upTo: newline), as: UTF8.self).split(separator: " ")
+            guard newline <= 512, fields.count == 2, fields[1] == DeviceIdentity.shared.deviceId,
+                  let address = channel.getDevice()?.addressString else { channel.close(); return }
+            let id = String(fields[0])
+            let service = NearoService.shared
+            guard service.isRunning, service.trustStore.isTrusted(deviceId: id),
+                  ConnectorRoute.preference(id).permits(.bluetooth, current: service.connectedDevices[id]?.route)
+            else { channel.close(); return }
+            var pair = [Int32](repeating: -1, count: 2)
+            guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { channel.close(); return }
+            var yes: Int32 = 1
+            for fd in pair {
+                setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+            }
+            let fd = pair[1]
+            bridges[key] = fd
+            let connection = DeviceConnection(host: "127.0.0.1", port: 0, targetDeviceId: id, isOutgoing: true, bluetoothAddress: address)
+            connection.attachBluetoothSocket(pair[0])
+            connection.releaseRoute = { [weak self, weak channel] in
+                if self?.bridges[key] == fd {
+                    self?.bridges[key] = nil
+                    shutdown(fd, SHUT_RDWR)
+                    channel?.close()
+                }
+            }
+            service.connectBridge(connection, id: id)
+            pump(channel, fd: fd)
+            data = Data(header.dropFirst(newline + 1))
+        }
+        guard !data.isEmpty, let fd = bridges[key] else { return }
+        // Never block the main run loop or silently truncate a TLS record.
+        let sent = data.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, MSG_DONTWAIT) }
+        if sent != data.count { channel.close() }
+    }
 
-        // Parse incoming network packets
-        if let packet = try? NetworkPacket.unserialize(from: data) {
-            NearoLog("[Bluetooth] Packet received over Bluetooth: \(packet.type)")
+    private func pump(_ channel: IOBluetoothRFCOMMChannel, fd: Int32) {
+        let key = ObjectIdentifier(channel)
+        let mtu = max(1, Int(channel.getMTU()))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var buffer = [UInt8](repeating: 0, count: mtu)
+            while true {
+                let count = read(fd, &buffer, mtu)
+                if count < 0 && errno == EINTR { continue }
+                guard count > 0 else { break }
+                let status = buffer.withUnsafeMutableBytes { channel.writeSync($0.baseAddress!, length: UInt16(count)) }
+                if status != kIOReturnSuccess { break }
+            }
+            DispatchQueue.main.async { [weak self] in
+                if self?.bridges[key] == fd {
+                    self?.bridges[key] = nil
+                    channel.close()
+                }
+                close(fd)
+            }
         }
     }
 }

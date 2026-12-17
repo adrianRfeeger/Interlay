@@ -18,7 +18,7 @@ import Darwin
 
 // MARK: - Port range and timeouts
 
-public enum PayloadPort {
+nonisolated public enum PayloadPort {
     /// Upstream `compositeuploadjob.h` uses 1739...1764 for payload servers.
     public static let min: UInt16 = 1739
     public static let max: UInt16 = 1764
@@ -255,6 +255,7 @@ public final class PayloadUploader: @unchecked Sendable {
     /// stream work happens on `queue`, so without this a caller that drops its
     /// reference right after `start` would silently stall the transfer.
     private var selfReference: PayloadUploader?
+    private var cancellation: (() -> Void)?
 
     private let queue = DispatchQueue(label: "com.anwar.nearo.payload.upload", qos: .userInitiated)
 
@@ -268,6 +269,7 @@ public final class PayloadUploader: @unchecked Sendable {
     public func start(
         fileURL: URL,
         expectedPeerFingerprint: String? = nil,
+        localOnly: Bool = false,
         onReady: @escaping (Offer) -> Void,
         onProgress: @escaping (Double) -> Void,
         onComplete: @escaping (Result<Void, Error>) -> Void
@@ -283,7 +285,7 @@ public final class PayloadUploader: @unchecked Sendable {
 
         var candidate = PayloadPort.min
         while candidate <= PayloadPort.max {
-            let candidateFD = Self.makeListeningSocket(port: candidate)
+            let candidateFD = Self.makeListeningSocket(port: candidate, localOnly: localOnly)
             if candidateFD >= 0 {
                 fd = candidateFD
                 chosenPort = candidate
@@ -297,9 +299,17 @@ public final class PayloadUploader: @unchecked Sendable {
             return
         }
 
-        stateLock.withLock {
+        let ready = stateLock.withLock {
+            guard !isFinished else { return false }
             self.listenFD = fd
             self.selfReference = self
+            cancellation = { onComplete(.failure(PayloadError.cancelled)) }
+            return true
+        }
+        guard ready else {
+            Darwin.close(fd)
+            onComplete(.failure(PayloadError.cancelled))
+            return
         }
         NearoLog("[PayloadUploader] Listening on port \(chosenPort) for \(fileURL.lastPathComponent) (\(size) bytes)")
 
@@ -316,7 +326,7 @@ public final class PayloadUploader: @unchecked Sendable {
         }
     }
 
-    private static func makeListeningSocket(port: UInt16) -> Int32 {
+    private static func makeListeningSocket(port: UInt16, localOnly: Bool) -> Int32 {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return -1 }
 
@@ -327,7 +337,7 @@ public final class PayloadUploader: @unchecked Sendable {
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = port.bigEndian
-        addr.sin_addr.s_addr = INADDR_ANY
+        addr.sin_addr.s_addr = localOnly ? INADDR_LOOPBACK.bigEndian : INADDR_ANY
 
         let bindResult = withUnsafePointer(to: &addr) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPointer in
@@ -459,7 +469,8 @@ public final class PayloadUploader: @unchecked Sendable {
     }
 
     public func cancel() {
-        finish(with: .failure(PayloadError.cancelled)) { _ in }
+        let callback = stateLock.withLock { cancellation }
+        finish(with: .failure(PayloadError.cancelled)) { _ in callback?() }
     }
 
     private func finish(with result: Result<Void, Error>, onComplete: @escaping (Result<Void, Error>) -> Void) {
@@ -467,6 +478,7 @@ public final class PayloadUploader: @unchecked Sendable {
 
         let teardown = stateLock.withLock { () -> Teardown? in
             guard !isFinished else { return nil }
+            cancellation = nil
             let snapshot: Teardown = (listenFD, acceptedFD, sslContext)
             isFinished = true
             listenFD = -1

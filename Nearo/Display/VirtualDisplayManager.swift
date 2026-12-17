@@ -149,7 +149,7 @@ public final class VirtualDisplayManager {
 
     private static func pairedConnection(_ id: String) -> DeviceConnection? {
         guard let connection = NearoService.shared.connection(for: id),
-              connection.pairState == .paired, !connection.isViaBluetooth,
+              connection.pairState == .paired, connection.route == .network,
               connection.peerDeviceInfo?.incomingCapabilities.contains(VirtualDisplayPlugin.packetType) == true
         else { return nil }
         return connection
@@ -161,6 +161,7 @@ public final class VirtualDisplayManager {
 
     func preferredTarget(for pairedTarget: Target) -> Target {
         guard case .paired(let id, _) = pairedTarget,
+              ConnectorRoute.preference(id) != .network, ConnectorRoute.preference(id) != .bluetooth,
               let serial = UserDefaults.standard.string(forKey: "display.usbReceiver.\(id)"),
               let usbTarget = usbDevices.first(where: { device in
                   if case .usb(let candidate, _) = device { return serial == candidate }
@@ -315,18 +316,31 @@ public final class VirtualDisplayManager {
 
             switch target {
             case .usb(let serial, _):
-                guard let adb = Self.adbPath else { throw DisplayError("Install Android platform-tools to use USB.") }
-                let output = try await Self.adb(adb, ["-s", serial, "reverse", "tcp:0", "tcp:\(DisplayStreamServer.defaultPort)"])
+                guard let adb = ADBTransport.executable else { throw DisplayError("Install Android platform-tools to use USB.") }
+                var expectedID: String?
+                if case .paired(let id, _) = profileDevice { expectedID = id }
+                guard let endpoint = await ConnectorUSB.endpoint(serial, id: expectedID),
+                      TrustStore.shared.isTrusted(deviceId: endpoint.id) else {
+                    throw DisplayError("Open Interlay Connector on the USB device and pair this Mac first.")
+                }
+                try Task.checkCancellation()
+                let output = try await USBCommand.run(adb, ["-s", serial, "reverse", "tcp:0", "tcp:\(DisplayStreamServer.defaultPort)"])
                 guard let port = Int(output), (1...65535).contains(port) else {
                     throw DisplayError("ADB did not allocate a USB display port.")
                 }
                 usbMapping = (serial, port)
                 try Task.checkCancellation()
                 let fingerprint = DeviceIdentity.shared.certificateFingerprint
-                let launch = try await Self.adb(adb, ["-s", serial, "shell", "am", "start",
-                    "-n", "com.anwar.nearo.display/.MainActivity", "--es", "host", "127.0.0.1",
+                let launch = try await USBCommand.run(adb, ["-s", serial, "shell", "am", "start",
+                    "-n", endpoint.package + "/org.kde.kdeconnect.plugins.display.UsbDisplayActivity", "--es", "host", "127.0.0.1",
                     "--ei", "port", "\(port)", "--es", "fingerprint", fingerprint, "--es", "token", token])
-                if launch.contains("Error") { throw DisplayError("Install the Interlay Display receiver on \(target.name).") }
+                if launch.contains("Error") || launch.contains("Exception") {
+                    throw DisplayError("Open Interlay Connector on \(target.name).")
+                }
+                try Task.checkCancellation()
+                // Some Android builds defer the video surface until the display wakes.
+                // WAKEUP is idempotent and leaves the lock screen in place.
+                _ = try? await USBCommand.run(adb, ["-s", serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP"])
             case .paired(let id, _):
                 guard let connection = Self.pairedConnection(id),
                       let address = Self.localIPv4Address(for: connection.host) else {
@@ -465,8 +479,8 @@ public final class VirtualDisplayManager {
             server?.stop()
             server = nil
             display = nil
-            if let (serial, port) = usbMapping, let adb = Self.adbPath {
-                _ = try? await Self.adb(adb, ["-s", serial, "reverse", "--remove", "tcp:\(port)"])
+            if let (serial, port) = usbMapping, let adb = ADBTransport.executable {
+                _ = try? await USBCommand.run(adb, ["-s", serial, "reverse", "--remove", "tcp:\(port)"])
             }
             usbMapping = nil
             target = nil
@@ -525,13 +539,13 @@ public final class VirtualDisplayManager {
     }
 
     func refreshUSBDevices() async {
-        guard let adb = Self.adbPath else {
+        guard let adb = ADBTransport.executable else {
             usbDevices = []
             usbStatus = "Android platform-tools required"
             return
         }
         do {
-            let result = try await Self.adb(adb, ["devices", "-l"])
+            let result = try await USBCommand.run(adb, ["devices", "-l"])
             usbDevices = result.split(separator: "\n").compactMap { line in
                 let fields = line.split(whereSeparator: \.isWhitespace)
                 guard fields.count > 2, fields[1] == "device", fields.contains(where: { $0.hasPrefix("usb:") }) else {
@@ -545,34 +559,6 @@ public final class VirtualDisplayManager {
             usbDevices = []
             usbStatus = error.localizedDescription
         }
-    }
-
-    private nonisolated static var adbPath: String? {
-        ["/opt/homebrew/bin/adb", "/usr/local/bin/adb",
-         "~/Library/Android/sdk/platform-tools/adb"].map { NSString(string: $0).expandingTildeInPath }
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
-    }
-
-    private nonisolated static func adb(_ path: String, _ args: [String]) async throws -> String {
-        try await Task.detached {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = args
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            try process.run()
-            let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 8, execute: deadline)
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            deadline.cancel()
-            let output = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard process.terminationStatus == 0 else {
-                throw DisplayError("ADB could not complete the USB operation. Check the cable and USB debugging.")
-            }
-            return output
-        }.value
     }
 
     private static func localIPv4Address(for host: String) -> String? {

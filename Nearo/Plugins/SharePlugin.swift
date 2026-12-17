@@ -214,6 +214,8 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
                 self.transfers[index].progress = 1.0
                 self.transfers[index].transferredBytes = size
                 NearoLog("[SharePlugin] Finished sending \(filename) successfully.")
+            case .failure(PayloadError.cancelled):
+                self.transfers[index].status = .cancelled
             case .failure(let error):
                 self.transfers[index].status = .failed(error.localizedDescription)
                 NearoLog("[SharePlugin] Failed sending \(filename): \(error)")
@@ -226,6 +228,10 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
     private func upload(url: URL, attributes: [FileAttributeKey: Any], batch: Batch, itemId: UUID, size: Int64,
                         connection: DeviceConnection) -> Result<Void, Error> {
         let filename = url.lastPathComponent
+        guard !connection.isViaBluetooth else {
+            return .failure(ADBError.failed("Switch to Wi-Fi or USB to send files."))
+        }
+        var mapping: USBPayloadMapping?
         let uploader = PayloadUploader()
         lock.withLock {
             self.activeUploaders[itemId] = uploader
@@ -237,7 +243,12 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
         uploader.start(
             fileURL: url,
             expectedPeerFingerprint: connection.peerCertificateFingerprint,
+            localOnly: connection.usbSerial != nil,
             onReady: { offer in
+                if let serial = connection.usbSerial {
+                    do { mapping = try USBPayloadMapping(serial: serial, remote: offer.port, reverse: true) }
+                    catch { uploader.cancel(); return }
+                }
                 let creationDate = (attributes[.creationDate] as? Date) ?? Date()
                 let modDate = (attributes[.modificationDate] as? Date) ?? Date()
 
@@ -252,7 +263,7 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
                         "totalPayloadSize": AnyCodable(batch.totalPayloadSize)
                     ],
                     payloadSize: offer.size,
-                    payloadTransferInfo: ["port": AnyCodable(Int(offer.port))]
+                    payloadTransferInfo: ["port": AnyCodable(Int(mapping?.port ?? offer.port))]
                 )
 
                 connection.send(packet: packet)
@@ -275,16 +286,13 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
             }
         )
 
-        _ = semaphore.wait(timeout: .distantFuture)
+        withExtendedLifetime(mapping) { _ = semaphore.wait(timeout: .distantFuture) }
         return outcome
     }
 
     public func cancelTransfer(id: UUID) {
-        lock.withLock {
-            if let uploader = activeUploaders.removeValue(forKey: id) {
-                uploader.cancel()
-            }
-        }
+        let uploader = lock.withLock { activeUploaders.removeValue(forKey: id) }
+        uploader?.cancel()
         DispatchQueue.main.async {
             if let index = self.transfers.firstIndex(where: { $0.id == id }) {
                 self.transfers[index].status = .cancelled
