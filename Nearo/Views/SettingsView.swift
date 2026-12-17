@@ -249,13 +249,10 @@ private struct PhoneFilesSection: View {
 
 // MARK: - About
 
-/// Who made Nearo, shared with the app menu's About panel.
+/// Project links shared by Settings and the app menu’s About panel.
 public enum NearoCredits {
-    public static let author = "Anwarul Islam"
-    public static let authorURL = URL(string: "https://github.com/anwarulislam")!
-    public static let websiteURL = URL(string: "https://anwar.bd")!
+    public static let desktopURL = URL(string: "https://github.com/KDE/kdeconnect-kde")!
     public static let sourceURL = URL(string: "https://github.com/adrianRfeeger/Interlay")!
-    public static let originalURL = URL(string: "https://github.com/anwarulislam/nearo")!
 
     public static var version: String {
         let info = Bundle.main.infoDictionary
@@ -267,11 +264,16 @@ public enum NearoCredits {
     /// Credits for the standard About panel.
     public static var aboutPanelCredits: NSAttributedString {
         let text = NSMutableAttributedString(
-            string: "Interlay for macOS\nBased on Nearo by \(author)\n",
+            string: "Interlay uses the KDE Connect protocol.\n",
             attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)]
         )
         text.append(NSAttributedString(
-            string: "github.com/adrianRfeeger/Interlay",
+            string: "Thanks to the KDE Connect desktop team",
+            attributes: [.link: desktopURL, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]
+        ))
+        text.append(NSAttributedString(string: "\n"))
+        text.append(NSAttributedString(
+            string: "Interlay source code",
             attributes: [.link: sourceURL, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]
         ))
         let paragraph = NSMutableParagraphStyle()
@@ -319,22 +321,16 @@ struct AboutSettings: View {
             }
 
             Section {
-                LabeledContent("Original Nearo author") {
-                    Link(NearoCredits.author, destination: NearoCredits.authorURL)
-                }
-                LabeledContent("Original author’s website") {
-                    Link("anwar.bd", destination: NearoCredits.websiteURL)
-                }
                 LabeledContent("Source Code") {
-                    Link("github.com/adrianRfeeger/Interlay", destination: NearoCredits.sourceURL)
+                    Link("Interlay", destination: NearoCredits.sourceURL)
                 }
-                LabeledContent("Original project") {
-                    Link("Nearo", destination: NearoCredits.originalURL)
+                LabeledContent("Acknowledgements") {
+                    Link("KDE Connect desktop team", destination: NearoCredits.desktopURL)
                 }
             }
 
             Section {
-                Text("Interlay connects your Mac and Android devices using the KDE Connect protocol. It is an independent project based on Nearo and is not affiliated with KDE.")
+                Text("Interlay uses the KDE Connect protocol to connect your Mac and Android devices. Interlay is an independent project and is not affiliated with KDE.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

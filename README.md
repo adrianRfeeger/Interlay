@@ -2,7 +2,7 @@
 
 Interlay connects your Mac to Android phones and tablets. You can extend your desktop onto a tablet, mirror your phone, move the pointer between screens and browse photos in Finder.
 
-Interlay is based on [Nearo](https://github.com/anwarulislam/nearo) by [Anwarul Islam](https://github.com/anwarulislam). It is maintained independently. The Xcode project and internal storage paths retain the Nearo name for compatibility.
+Interlay uses the [KDE Connect](https://github.com/KDE/kdeconnect-kde) protocol and is maintained independently of KDE.
 
 ## Getting started
 
@@ -44,7 +44,11 @@ To make local disk images from this checkout, run `scripts/release.sh`. The Appl
 
 ## Credits
 
-Interlay is independent of the KDE project and uses the KDE Connect protocol. See the [project license](LICENSE) and [MediaRemoteAdapter license](Vendor/MediaRemoteAdapter/LICENSE).
+Thanks to the [KDE Connect desktop team](https://github.com/KDE/kdeconnect-kde) for their work on device connectivity and to the [KDE Connect Android contributors](https://github.com/KDE/kdeconnect-android) for the companion app that Interlay extends.
+
+Interlay’s macOS code began as a fork of [Nearo](https://github.com/anwarulislam/nearo). The Xcode project and storage paths retain that name for compatibility.
+
+See the [project license](LICENSE) and [MediaRemoteAdapter license](Vendor/MediaRemoteAdapter/LICENSE).
 
 ### Read paired device status
 

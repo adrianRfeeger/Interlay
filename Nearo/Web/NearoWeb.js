@@ -733,7 +733,7 @@ function settings() {
       body = group(
         "Interlay",
         pref("Version", esc(s.version)) +
-          pref("Author", "Anwarul Islam") +
+          pref("Acknowledgements", '<a href="https://github.com/KDE/kdeconnect-kde" target="_blank" rel="noopener noreferrer">KDE Connect desktop team</a>') +
           toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
           pref("Software update", button("Check now", "refresh", "permission", "checkUpdate"))
       );
