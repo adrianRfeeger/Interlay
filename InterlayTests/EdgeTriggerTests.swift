@@ -143,3 +143,82 @@ extension EdgeTriggerTests {
         #expect(!wake.matches(NetworkPacket(type: MousepadPlugin.edgeReady, body: ["interlayEdgeSession": "stale"]), from: "tablet"))
     }
 }
+
+@MainActor
+extension EdgeTriggerTests {
+    @Test func nonActivatingHUDPreservesWorkspaceWindowOrderAndFocus() {
+        let first = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 200, height: 150),
+                             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        let second = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 200, height: 150),
+                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        first.isReleasedWhenClosed = false
+        second.isReleasedWhenClosed = false
+        first.orderBack(nil)
+        second.orderBack(nil)
+        defer {
+            first.close()
+            second.close()
+        }
+
+        let before = EdgeWorkspaceState.capture()
+        let hud = EdgePanel.makeHUD()
+        #expect(!hud.canBecomeKey)
+        #expect(!hud.canBecomeMain)
+        #expect(hud.styleMask.contains(.nonactivatingPanel))
+        #expect(hud.collectionBehavior.contains(.canJoinAllSpaces))
+        #expect(hud.collectionBehavior.contains(.fullScreenAuxiliary))
+
+        hud.orderFrontRegardless()
+        let during = EdgeWorkspaceState.capture(excluding: hud)
+        #expect(before.preservesWorkspace(comparedTo: during))
+        #expect(!hud.isKeyWindow)
+
+        hud.orderOut(nil)
+        let after = EdgeWorkspaceState.capture()
+        #expect(before.preservesWorkspace(comparedTo: after))
+    }
+
+    @Test func inputProcessorSwallowsHandoffKeysReleasesPreHeldKeysAndUnlocksCleanly() {
+        var proc = EdgeInputProcessor(isPhone: true, shortcut: RemoteUnlockShortcut(modifier: .option, key: "X"))
+
+        // Key already held in Mac editor before crossing: keyUp passes through so it never repeats forever.
+        #expect(proc.processKeyUp(keyCode: 0) == .passThrough)
+
+        // Key pressed during handoff: swallowed from Mac, sent to remote processor, trailing keyUp swallowed.
+        #expect(proc.processKeyDown(keyCode: 0, matchesShortcut: false, remoteBody: ["key": "a"]) == .send(["key": "a"]))
+        #expect(proc.capturedKeys.contains(0))
+        #expect(proc.processKeyUp(keyCode: 0) == .swallow)
+        #expect(!proc.capturedKeys.contains(0))
+
+        // Unlock shortcut triggers stop and swallows trailing keyUp so no stray character hits the Mac editor.
+        #expect(proc.processKeyDown(keyCode: 7, matchesShortcut: true, remoteBody: ["key": "x", "alt": true]) == .stop)
+        #expect(proc.processKeyUp(keyCode: 7) == .swallow)
+
+        // Drag start + teardown releases held drag and sends empty hide-cursor packet.
+        _ = proc.processMouseDown(isLeft: true, pressedButtonsMask: 1)
+        let dragPackets = proc.processMouseMotion(dx: 8, dy: 0, isLeftDragged: true)
+        #expect(dragPackets.count == 2)
+        #expect(proc.dragging)
+        let teardown = proc.teardownPackets()
+        #expect(teardown.count == 2)
+        #expect(teardown[0]["singlerelease"] as? Bool == true)
+        #expect(teardown[1].isEmpty)
+        #expect(!proc.dragging)
+
+        // Simultaneous left + right click stops capture cleanly.
+        #expect(proc.processMouseDown(isLeft: false, pressedButtonsMask: 3) == .stop)
+    }
+
+    @Test func failedEventTapLeavesCaptureUnlockedWithGuidance() {
+        let capture = EdgeEventTapCapture()
+        capture.start(
+            isPhone: true,
+            shortcut: RemoteUnlockShortcut(),
+            anchor: CGPoint(x: 10, y: 10),
+            tapFactory: { _, _, _ in nil },
+            send: { _ in }
+        )
+        #expect(!capture.isLocked)
+        #expect(capture.error != nil)
+    }
+}

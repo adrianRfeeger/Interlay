@@ -168,9 +168,17 @@ struct RemoteInputView: View {
                     ? "Click a field on Android to type, including password fields. Return the pointer to the Mac to stop."
                     : "Uses KDE Connect’s remote keyboard. Supported fields depend on your Android keyboard settings.")
                 Text(edge.error ?? (device.supportsEdgeReturn
-                    ? "Pause at the outer edge to switch. Move back across the same boundary to return."
-                    : "Pause at the outer edge to switch. Use the unlock shortcut or both mouse buttons to return."))
+                    ? "Pause at the outer edge to switch without leaving your active Mac app. Move back across the same boundary to return."
+                    : "Pause at the outer edge to switch without leaving your active Mac app. Use the unlock shortcut or both mouse buttons to return."))
                     .font(.caption).foregroundStyle(.secondary)
+                if !InputSynthesizer.shared.isAccessibilityTrusted {
+                    HStack(spacing: 8) {
+                        Text("Requires macOS Accessibility permission so your active app stays in focus.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Allow Accessibility…") { InputSynthesizer.shared.promptAccessibilityPermission() }
+                            .controlSize(.small)
+                    }
+                }
             } else if !edge.target.isEmpty {
                 Text("Enabling handoff here replaces the current device.").font(.caption)
             }

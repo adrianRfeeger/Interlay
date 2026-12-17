@@ -9,16 +9,53 @@ extension NSScreen {
     }
 }
 
-private final class EdgePanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+final class EdgePanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    static func makeHUD() -> EdgePanel {
+        let hud = EdgePanel(
+            contentRect: NSRect(x: 0, y: 0, width: 340, height: 44),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        hud.isMovable = false
+        hud.isOpaque = false
+        hud.backgroundColor = .clear
+        hud.isReleasedWhenClosed = false
+        hud.canHide = false
+        hud.hidesOnDeactivate = false
+        hud.isExcludedFromWindowsMenu = true
+        hud.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        hud.level = .statusBar
+        return hud
+    }
 }
 
 private final class EdgeSurface: NSVisualEffectView {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.cursorUpdate, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        EdgeEventTapCapture.blankCursor.set()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        EdgeEventTapCapture.blankCursor.set()
+    }
 }
 
 @MainActor @Observable
-final class EdgeSession: NSObject, NSWindowDelegate {
+final class EdgeSession: NSObject {
     static let shared = EdgeSession()
     private let defaults = ProcessInfo.processInfo.arguments.contains("-InterlayDemoData")
         ? UserDefaults(suiteName: "Interlay.EdgeDemo")! : UserDefaults.standard
@@ -26,6 +63,11 @@ final class EdgeSession: NSObject, NSWindowDelegate {
     private(set) var screenID = ""
     private(set) var side = EdgeTrigger.Side.right
     private(set) var keyboardEnabled = false
+
+    var isCapturing: Bool { capture.isLocked }
+    private(set) var workspaceBefore: EdgeWorkspaceState?
+    private(set) var workspaceDuring: EdgeWorkspaceState?
+    private(set) var workspaceAfter: EdgeWorkspaceState?
 
     func setKeyboard(_ enabled: Bool) {
         guard !target.isEmpty else { return }
@@ -40,17 +82,15 @@ final class EdgeSession: NSObject, NSWindowDelegate {
     private var activity: NSObjectProtocol?
     private var heartbeat: ((Double) -> Bool)?
     private var detector = EdgeTrigger()
-    private let capture = RemotePointerCapture()
-    private var priorApp: NSRunningApplication?
-    private var previouslyHidden = false
-    private var panel: NSPanel?
+    private let capture = EdgeEventTapCapture()
+    private var panel: EdgePanel?
     private var placement: EdgePlacement?
     private var wake: EdgeWake?
     private weak var statusLabel: NSTextField?
     private var activeLabel = ""
     private var token: EdgeToken?
     private var entryHeight = 0.5
-    private var deadline = 0.0
+    private var restoreCursorOnExit = false
     private var suspended = false
 
     private override init() {
@@ -125,35 +165,33 @@ final class EdgeSession: NSObject, NSWindowDelegate {
     @objc private func sample() {
         guard let device, device.isConnected, let screen else { stop(); schedule(); return }
         let now = ProcessInfo.processInfo.systemUptime
-        if let panel {
+        if panel != nil {
             if let wake, now >= wake.deadline {
                 error = "No response from the tablet. Check the connection and try again."
                 stop()
                 return
             }
             if capture.isLocked {
-                if !NSApp.isActive || !panel.isKeyWindow || heartbeat?(now) == false { stop() }
-            } else if NSApp.isActive && panel.isKeyWindow {
-                begin(device)
-            } else if now > deadline {
-                error = "Couldn’t focus Interlay. Try Lock input."
+                if heartbeat?(now) == false { stop() }
+            } else {
                 stop()
             }
             return
         }
-        guard RemotePointerCapture.owner == nil, NSApp.modalWindow == nil else { return }
+        guard RemotePointerCapture.owner == nil, !capture.isLocked, NSApp.modalWindow == nil else { return }
         guard let primary = NSScreen.screens.first, let location = CGEvent(source: nil)?.location else { return }
         let point = CGPoint(x: location.x, y: primary.frame.maxY - location.y)
         guard detector.update(point: point, frame: screen.frame,
             neighbours: NSScreen.screens.filter { $0 != screen }.map(\.frame), side: side,
             buttons: NSEvent.pressedMouseButtons, nowMS: Int(now * 1000)) else { return }
+
         entryHeight = (screen.frame.maxY - point.y) / screen.frame.height
         error = nil
-        let hud = EdgePanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 44),
-                          styleMask: [.borderless], backing: .buffered, defer: false)
-        hud.isMovable = false
-        hud.isOpaque = false
-        hud.backgroundColor = .clear
+        workspaceBefore = EdgeWorkspaceState.capture()
+        workspaceDuring = nil
+        workspaceAfter = nil
+
+        let hud = EdgePanel.makeHUD()
         let background = EdgeSurface(frame: hud.contentView!.bounds)
         background.material = .hudWindow
         background.state = .active
@@ -161,11 +199,7 @@ final class EdgeSession: NSObject, NSWindowDelegate {
         background.layer?.cornerRadius = 12
         background.layer?.masksToBounds = true
         hud.contentView = background
-        hud.isReleasedWhenClosed = false
-        hud.canHide = false
-        hud.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        hud.level = .floating
-        hud.delegate = self
+
         let mode = keyboardEnabled ? "Keyboard on" : "Pointer only"
         let label = NSTextField(labelWithString: "\(device.name)    ·    \(mode)    ·    \(shortcut.modifier.symbol)\(shortcut.key) to return")
         statusLabel = label
@@ -173,21 +207,18 @@ final class EdgeSession: NSObject, NSWindowDelegate {
         label.alignment = .center
         label.lineBreakMode = .byTruncatingHead
         label.frame = NSRect(x: 14, y: 12, width: 312, height: 20)
-        hud.contentView?.addSubview(label)
-        // Park the mouse over the first-click surface, outside the text label.
         label.isSelectable = false
+        hud.contentView?.addSubview(label)
+
         let entry = EdgePlacement(frame: screen.frame, side: side, entryY: point.y)
         placement = entry
         hud.setFrameOrigin(entry.panelOrigin)
         panel = hud
-        deadline = now + 1
-        hud.hidesOnDeactivate = false
-        // Quartz only disassociates a physical mouse in the foreground.
-        priorApp = NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication
-        previouslyHidden = NSApp.isHidden
-        hud.makeKeyAndOrderFront(nil)
-        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
-        if NSApp.isActive && hud.isKeyWindow { begin(device) }
+        restoreCursorOnExit = false
+
+        // Show the non-activating HUD without activating Interlay, reordering windows, or switching Spaces.
+        hud.orderFrontRegardless()
+        begin(device)
     }
 
     private var shortcut: RemoteUnlockShortcut {
@@ -198,11 +229,8 @@ final class EdgeSession: NSObject, NSWindowDelegate {
 
     private func begin(_ device: DeviceViewModel) {
         guard let send = device.onRemoteInput, NSEvent.pressedMouseButtons == 0,
-              let panel, let placement, let primary = NSScreen.screens.first else { stop(); return }
-        // Keep clicks inside the panel while the mouse is disassociated.
-        // Otherwise the first click can land in the app beneath the display edge.
+              let hud = panel, let placement, let primary = NSScreen.screens.first else { stop(); return }
         let anchor = CGPoint(x: placement.anchor.x, y: primary.frame.maxY - placement.anchor.y)
-        guard CGWarpMouseCursorPosition(anchor) == .success else { stop(); return }
         let session = EdgeToken(deviceID: device.id, side: side)
         token = session
         let enhanced = device.supportsEdgeReturn
@@ -213,7 +241,7 @@ final class EdgeSession: NSObject, NSWindowDelegate {
             wake = EdgeWake(token: session, deadline: started + 5)
             statusLabel?.stringValue = "Connecting to " + device.name + "…"
         }
-        capture.start(isPhone: true, shortcut: shortcut, in: panel) { [weak self] body in
+        capture.start(isPhone: true, shortcut: shortcut, anchor: anchor) { [weak self] body in
             if let dx = body["dx"] as? Double, body["scroll"] == nil,
                NSEvent.pressedMouseButtons == 0,
                placement.isEntryJump(dx: dx, elapsed: ProcessInfo.processInfo.systemUptime - started) { return }
@@ -232,7 +260,18 @@ final class EdgeSession: NSObject, NSWindowDelegate {
                 }
             }
         }
-        guard capture.isLocked else { error = capture.error; stop(); return }
+        guard capture.isLocked else {
+            error = capture.error
+            stop()
+            return
+        }
+        restoreCursorOnExit = true
+        EdgeEventTapCapture.blankCursor.set()
+        let during = EdgeWorkspaceState.capture(excluding: hud)
+        workspaceDuring = during
+        if let before = workspaceBefore, !before.preservesWorkspace(comparedTo: during) {
+            InterlayLog("[EdgeSession] Workspace state changed during handoff entry: before=\(before) during=\(during)")
+        }
         if enhanced {
             guard send(["interlayEdgeSession": session.id, "interlayEnterLeft": side == .right,
                         "interlayWaitForDisplay": wake != nil, "interlayKeyboard": keyboard && dedicated, "interlayHeight": entryHeight]) else { stop(); return }
@@ -240,7 +279,6 @@ final class EdgeSession: NSObject, NSWindowDelegate {
             heartbeat = { now in
                 guard now >= next else { return true }
                 next = now + 10
-                // Zero motion keeps older receivers from interpreting this as a hide request.
                 return send(["interlayEdgeSession": session.id, "interlayKeepAwake": true, "dx": 0, "dy": 0])
             }
         }
@@ -263,39 +301,36 @@ final class EdgeSession: NSObject, NSWindowDelegate {
         stop()
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        if capture.isLocked, notification.object as? NSWindow === panel { stop() }
-    }
-
     func stop() {
         if capture.isLocked { capture.stop() } else { finish() }
     }
 
     private func finish() {
         guard let hud = panel else { return }
+        let shouldRestoreCursor = restoreCursorOnExit
+        restoreCursorOnExit = false
         panel = nil
         placement = nil
         token = nil
         wake = nil
         statusLabel = nil
         heartbeat = nil
-        hud.delegate = nil
-        let restore = NSApp.isActive && hud.isKeyWindow
-        let previous = priorApp
-        priorApp = nil
         hud.orderOut(nil)
-        if restore, let previous, !previous.isTerminated {
-            NSApp.yieldActivation(to: previous)
-            previous.activate()
-            if previouslyHidden { NSApp.hide(nil) }
-        }
-        if restore, let frame = screen?.frame, let primary = NSScreen.screens.first {
+        NSCursor.arrow.set()
+
+        if shouldRestoreCursor, let frame = screen?.frame, let primary = NSScreen.screens.first {
             let x = side == .left ? frame.minX + 16 : frame.maxX - 16
             let y = frame.maxY - min(frame.height - 2, max(2, entryHeight * frame.height))
             if CGWarpMouseCursorPosition(CGPoint(x: x, y: primary.frame.maxY - y)) == .success {
                 // A fast second crossing can arrive before the next timer sample.
                 detector = EdgeTrigger()
             }
+        }
+
+        let after = EdgeWorkspaceState.capture()
+        workspaceAfter = after
+        if let before = workspaceBefore, !before.preservesWorkspace(comparedTo: after) {
+            InterlayLog("[EdgeSession] Workspace state changed after handoff exit: before=\(before) after=\(after)")
         }
     }
 }

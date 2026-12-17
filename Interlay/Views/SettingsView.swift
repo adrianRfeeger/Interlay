@@ -698,7 +698,7 @@ private struct PermissionsSettings: View {
 
                 PermissionRow(
                     title: "Accessibility",
-                    detail: "Let your phone move the pointer, type and click as a remote trackpad and presenter.",
+                    detail: "Keep your active Mac app focused during pointer handoff, and let your phone act as a remote trackpad and presenter.",
                     systemImage: "cursorarrow.motionlines",
                     state: viewModel.isAccessibilityTrusted ? .granted : .needed
                 ) {
