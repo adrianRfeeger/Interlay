@@ -1,22 +1,26 @@
 diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
-index 2c4a9ed..fa4dfd7 100644
+index 2c4a9ed..60c701e 100644
 --- a/src/main/AndroidManifest.xml
 +++ b/src/main/AndroidManifest.xml
-@@ -484,6 +484,14 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
-             android:configChanges="orientation|screenSize|keyboardHidden"
-             android:screenOrientation="landscape" />
- 
+@@ -481,8 +481,16 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+         </service>
+         <activity
+             android:name="org.kde.kdeconnect.plugins.display.DisplayActivity"
+-            android:configChanges="orientation|screenSize|keyboardHidden"
+-            android:screenOrientation="landscape" />
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
++            android:screenOrientation="fullUser" />
++
 +        <receiver android:name="org.kde.kdeconnect.UsbEndpointReceiver"
 +            android:permission="android.permission.DUMP" android:exported="true" />
 +        <activity android:name="org.kde.kdeconnect.plugins.display.UsbDisplayActivity"
 +            android:turnScreenOn="true"
 +            android:permission="android.permission.DUMP" android:exported="true"
-+            android:configChanges="orientation|screenSize|keyboardHidden"
-+            android:screenOrientation="landscape" />
-+
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
++            android:screenOrientation="fullUser" />
+ 
          <activity android:name="org.kde.kdeconnect.plugins.display.MirrorControlActivity" android:exported="false" />
          <service android:name="org.kde.kdeconnect.plugins.display.MirrorInputService"
-                  android:label="@string/interlay_control_title"
 diff --git a/src/main/java/org/kde/kdeconnect/BackgroundService.kt b/src/main/java/org/kde/kdeconnect/BackgroundService.kt
 index 56a197a..d2e8c6a 100644
 --- a/src/main/java/org/kde/kdeconnect/BackgroundService.kt
@@ -252,21 +256,232 @@ index ad6af8a..84ae0e2 100644
          private const val MIN_PORT: Int = 1716
          private const val MAX_PORT: Int = 1764
 diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
-index bbf8b33..b964463 100644
+index bbf8b33..52dd45a 100644
 --- a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
 +++ b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
-@@ -22,7 +22,9 @@ import androidx.core.view.WindowCompat
+@@ -1,6 +1,7 @@
+ package org.kde.kdeconnect.plugins.display
+ 
+ import android.annotation.SuppressLint
++import android.content.Context
+ import android.os.Bundle
+ import android.os.SystemClock
+ import android.view.Gravity
+@@ -9,28 +10,37 @@ import android.view.SurfaceHolder
+ import android.view.SurfaceView
+ import android.view.View
+ import android.view.WindowManager
++import android.view.accessibility.AccessibilityManager
+ import android.widget.Button
+ import android.widget.FrameLayout
+ import android.widget.LinearLayout
+ import android.widget.Switch
+ import android.widget.TextView
++import androidx.activity.OnBackPressedCallback
+ import androidx.appcompat.app.AppCompatActivity
+-import androidx.lifecycle.lifecycleScope
+-import kotlinx.coroutines.launch
+-import org.kde.kdeconnect.KdeConnect
+ import androidx.core.view.WindowCompat
  import androidx.core.view.WindowInsetsCompat
  import androidx.core.view.WindowInsetsControllerCompat
++import androidx.lifecycle.lifecycleScope
++import kotlinx.coroutines.launch
++import org.kde.kdeconnect.KdeConnect
++
++class UsbDisplayActivity : DisplayActivity()
  
 -class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
-+class UsbDisplayActivity : DisplayActivity()
-+
 +open class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
      private lateinit var surface: SurfaceView
      private lateinit var status: TextView
      private lateinit var viewport: FrameLayout
-@@ -150,6 +152,27 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+     private lateinit var controls: LinearLayout
+     private lateinit var connectionBackground: View
+     private lateinit var reconnectButton: Button
++    private lateinit var hideControlsButton: Button
+     private lateinit var endButton: Button
+     private lateinit var toggleControls: Button
++    private lateinit var edgeHintBanner: TextView
++    private lateinit var accessibilityManager: AccessibilityManager
++    private var touchExplorationListener: AccessibilityManager.TouchExplorationStateChangeListener? = null
++
+     private var plugin: DisplayPlugin? = null
+     private var offer: DisplayOffer? = null
+     private var receiver: DisplayClient? = null
+@@ -39,7 +49,11 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+     private var height = 0
+     private var touchEnabled = false
+     private var dragging = false
++    private var deferringTopEdgeTouch = false
++    private var gestureDownX = 0f
++    private var gestureDownY = 0f
+     private var showedVideo = false
++    private var showedEdgeHint = false
+     private var videoVisible = false
+     private var retryDeadline = 0L
+     private lateinit var touchSwitch: Switch
+@@ -47,27 +61,34 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+     @SuppressLint("ClickableViewAccessibility", "UseSwitchCompatOrMaterialCode")
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+-        val root = FrameLayout(this).apply { setBackgroundColor(0xFF081929.toInt()) }
++        accessibilityManager = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
++        val unit = resources.displayMetrics.density
++        val edgeZonePx = 28f * unit
++        val triggerDistancePx = 36f * unit
++        val minTouchTarget = (48 * unit).toInt()
++
++        val root = FrameLayout(this).apply {
++            setBackgroundColor(0xFF081929.toInt())
++            setOnTouchListener { _, event ->
++                if (!videoVisible) return@setOnTouchListener false
++                handleViewportGesture(event, viewWidth = width, viewHeight = height, forwardTouches = false,
++                    edgeZonePx = edgeZonePx, triggerDistancePx = triggerDistancePx)
++            }
++        }
+         viewport = FrameLayout(this).apply { addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSurface() } }
+         root.addView(viewport, FrameLayout.LayoutParams(-1, -1))
+         surface = SurfaceView(this).apply {
+             holder.addCallback(this@DisplayActivity)
+             setOnTouchListener { view, event ->
+-                if (!videoVisible || !touchEnabled || receiver == null) return@setOnTouchListener false
+-                val action = when (event.actionMasked) {
+-                    MotionEvent.ACTION_DOWN -> { dragging = true; 0 }
+-                    MotionEvent.ACTION_MOVE -> if (dragging) 1 else return@setOnTouchListener false
+-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+-                        if (!dragging) return@setOnTouchListener false
+-                        dragging = false
+-                        2
+-                    }
+-                    else -> return@setOnTouchListener true
+-                }
+-                receiver?.sendTouch(action,
+-                    (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+-                    (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f))
+-                true
++                if (!videoVisible) return@setOnTouchListener false
++                handleViewportGesture(
++                    event = event,
++                    viewWidth = view.width.coerceAtLeast(1),
++                    viewHeight = view.height.coerceAtLeast(1),
++                    forwardTouches = touchEnabled && receiver != null && controls.visibility != View.VISIBLE,
++                    edgeZonePx = edgeZonePx,
++                    triggerDistancePx = triggerDistancePx,
++                )
+             }
+         }
+         viewport.addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+@@ -83,7 +104,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+ 
+         controls = LinearLayout(this).apply {
+             orientation = LinearLayout.VERTICAL
+-            val unit = resources.displayMetrics.density
++            isClickable = true
+             val inset = (20 * unit).toInt()
+             setPadding(inset, inset, inset, inset)
+             background = android.graphics.drawable.GradientDrawable(
+@@ -105,18 +126,32 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         controls.addView(status)
+         touchSwitch = Switch(this).apply {
+             setTextColor(0xFFFFFFFF.toInt())
++            minHeight = minTouchTarget
+             text = "Touch control"
+             setOnCheckedChangeListener { _, checked ->
+                 if (!checked && dragging) receiver?.sendTouch(2, 0f, 0f)
+                 dragging = false
++                deferringTopEdgeTouch = false
+                 touchEnabled = checked
+                 offer?.let { getPreferences(MODE_PRIVATE).edit().putBoolean(touchKey(it), checked).apply() }
+             }
+         }
+         controls.addView(touchSwitch)
++        hideControlsButton = Button(this).apply {
++            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF1A3F5C.toInt())
++            setTextColor(0xFFFFFFFF.toInt())
++            minHeight = minTouchTarget
++            text = "Return to display"
++            visibility = View.GONE
++            setOnClickListener {
++                controls.visibility = View.GONE
++            }
++        }
++        controls.addView(hideControlsButton)
+         reconnectButton = Button(this).apply {
+             backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF72E2CD.toInt())
+             setTextColor(0xFF08283A.toInt())
++            minHeight = minTouchTarget
+             text = "Reconnect"
+             setOnClickListener {
+                 retryDeadline = 0
+@@ -127,6 +162,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         endButton = Button(this).apply {
+             backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF234969.toInt())
+             setTextColor(0xFFFFFFFF.toInt())
++            minHeight = minTouchTarget
+             text = "Close"
+             setOnClickListener {
+                 if (videoVisible) offer?.let { plugin?.disconnect(it.token) }
+@@ -136,8 +172,33 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         controls.addView(endButton)
+         root.addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+ 
++        edgeHintBanner = TextView(this).apply {
++            text = "Swipe down from top edge or press Back for display controls"
++            setTextColor(0xFFFFFFFF.toInt())
++            textSize = 13f
++            val hPad = (16 * unit).toInt()
++            val vPad = (8 * unit).toInt()
++            setPadding(hPad, vPad, hPad, vPad)
++            background = android.graphics.drawable.GradientDrawable().apply {
++                setColor(0xCC0D253A.toInt())
++                cornerRadius = 20 * unit
++                setStroke(unit.toInt().coerceAtLeast(1), 0x407CE9D4)
++            }
++            visibility = View.GONE
++            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
++        }
++        root.addView(
++            edgeHintBanner,
++            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
++                topMargin = (18 * unit).toInt()
++            }
++        )
++
++        // Hidden during full-screen video unless TalkBack touch exploration is active.
+         toggleControls = Button(this).apply {
+             text = "Display controls"
++            contentDescription = "Open Interlay display controls"
++            minHeight = minTouchTarget
+             visibility = View.GONE
+             setOnClickListener {
+                 controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+@@ -145,11 +206,52 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         }
+         root.addView(toggleControls, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
+         setContentView(root)
++
++        touchExplorationListener = AccessibilityManager.TouchExplorationStateChangeListener {
++            updatePersistentToggleVisibility()
++        }.also { accessibilityManager.addTouchExplorationStateChangeListener(it) }
++
++        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
++            override fun handleOnBackPressed() {
++                when (DisplayControlsPolicy.onBackPressed(videoVisible, controls.visibility == View.VISIBLE)) {
++                    DisplayControlsPolicy.BackAction.ShowControls -> {
++                        edgeHintBanner.visibility = View.GONE
++                        controls.visibility = View.VISIBLE
++                    }
++                    DisplayControlsPolicy.BackAction.CloseActivity -> {
++                        if (videoVisible) offer?.let { plugin?.disconnect(it.token) }
++                        finish()
++                    }
++                }
++            }
++        })
++
+         WindowCompat.setDecorFitsSystemWindows(window, false)
+         WindowInsetsControllerCompat(window, surface).apply {
              hide(WindowInsetsCompat.Type.systemBars())
              systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
          }
@@ -294,7 +509,132 @@ index bbf8b33..b964463 100644
          val device = KdeConnect.getInstance().getDevice(intent.getStringExtra(EXTRA_DEVICE_ID))
          plugin = device?.getPlugin<DisplayPlugin>()
          val displayPlugin = plugin
-@@ -186,7 +209,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+@@ -162,6 +264,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+             displayPlugin.offer.collect { newOffer ->
+                 if (offer == newOffer) return@collect
+                 showedVideo = false
++                showedEdgeHint = false
+                 retryDeadline = 0
+                 offer = newOffer
+                 restoreTouch()
+@@ -180,13 +283,124 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         const val EXTRA_DEVICE_ID = "device_id"
+     }
+ 
++    private fun handleViewportGesture(
++        event: MotionEvent,
++        viewWidth: Int,
++        viewHeight: Int,
++        forwardTouches: Boolean,
++        edgeZonePx: Float,
++        triggerDistancePx: Float,
++    ): Boolean {
++        if (controls.visibility == View.VISIBLE) {
++            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
++                controls.visibility = View.GONE
++            }
++            return true
++        }
++        when (event.actionMasked) {
++            MotionEvent.ACTION_DOWN -> {
++                gestureDownX = event.x
++                gestureDownY = event.y
++                if (event.y <= edgeZonePx) {
++                    deferringTopEdgeTouch = true
++                    dragging = false
++                    return true
++                }
++                deferringTopEdgeTouch = false
++                if (forwardTouches) {
++                    dragging = true
++                    receiver?.sendTouch(
++                        0,
++                        (event.x / viewWidth).coerceIn(0f, 1f),
++                        (event.y / viewHeight).coerceIn(0f, 1f)
++                    )
++                    return true
++                }
++                return true
++            }
++            MotionEvent.ACTION_MOVE -> {
++                if (deferringTopEdgeTouch) {
++                    if (DisplayControlsPolicy.isTopEdgeRevealSwipe(
++                            downY = gestureDownY,
++                            currentX = event.x,
++                            currentY = event.y,
++                            downX = gestureDownX,
++                            edgeZonePx = edgeZonePx,
++                            triggerDistancePx = triggerDistancePx,
++                        )
++                    ) {
++                        deferringTopEdgeTouch = false
++                        dragging = false
++                        edgeHintBanner.visibility = View.GONE
++                        controls.visibility = View.VISIBLE
++                        return true
++                    }
++                    // If finger moved horizontally or past threshold without downward swipe, flush deferred touch if forwarding.
++                    val dx = kotlin.math.abs(event.x - gestureDownX)
++                    if (dx >= triggerDistancePx && forwardTouches) {
++                        deferringTopEdgeTouch = false
++                        dragging = true
++                        receiver?.sendTouch(
++                            0,
++                            (gestureDownX / viewWidth).coerceIn(0f, 1f),
++                            (gestureDownY / viewHeight).coerceIn(0f, 1f)
++                        )
++                    } else {
++                        return true
++                    }
++                }
++                if (forwardTouches && dragging) {
++                    receiver?.sendTouch(
++                        1,
++                        (event.x / viewWidth).coerceIn(0f, 1f),
++                        (event.y / viewHeight).coerceIn(0f, 1f)
++                    )
++                    return true
++                }
++                return true
++            }
++            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
++                if (deferringTopEdgeTouch) {
++                    deferringTopEdgeTouch = false
++                    if (event.actionMasked == MotionEvent.ACTION_UP && forwardTouches) {
++                        val nx = (event.x / viewWidth).coerceIn(0f, 1f)
++                        val ny = (event.y / viewHeight).coerceIn(0f, 1f)
++                        receiver?.sendTouch(0, nx, ny)
++                        receiver?.sendTouch(2, nx, ny)
++                    }
++                    return true
++                }
++                if (forwardTouches && dragging) {
++                    dragging = false
++                    receiver?.sendTouch(
++                        2,
++                        (event.x / viewWidth).coerceIn(0f, 1f),
++                        (event.y / viewHeight).coerceIn(0f, 1f)
++                    )
++                    return true
++                }
++                return true
++            }
++            else -> return true
++        }
++    }
++
++    private fun updatePersistentToggleVisibility() {
++        val touchExploration = accessibilityManager.isEnabled && accessibilityManager.isTouchExplorationEnabled
++        toggleControls.visibility = if (DisplayControlsPolicy.shouldShowPersistentToggleButton(videoVisible, touchExploration)) {
++            View.VISIBLE
++        } else {
++            View.GONE
++        }
++    }
++
+     private fun connect() {
+         val currentOffer = offer ?: return
+         if (!surface.holder.surface.isValid) return
          stopReceiver()
          val attempt = generation
          showOptions(
@@ -303,6 +643,331 @@ index bbf8b33..b964463 100644
              reconnecting = true
          )
          receiver = DisplayClient(currentOffer, surface.holder.surface,
+@@ -229,9 +443,12 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+     private fun showOptions(message: String, reconnecting: Boolean = false) {
+         videoVisible = false
+         dragging = false
++        deferringTopEdgeTouch = false
++        edgeHintBanner.visibility = View.GONE
+         connectionBackground.visibility = View.VISIBLE
+         controls.visibility = View.VISIBLE
+-        toggleControls.visibility = View.GONE
++        hideControlsButton.visibility = View.GONE
++        updatePersistentToggleVisibility()
+         status.text = message
+         reconnectButton.isEnabled = offer != null && !reconnecting
+         endButton.text = "Close"
+@@ -247,9 +464,24 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         videoVisible = true
+         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+         connectionBackground.visibility = View.GONE
+-        if (!wasVisible) controls.visibility = View.GONE
+-        toggleControls.visibility = View.VISIBLE
+-        status.text = "Connected over $transport"
++        hideControlsButton.visibility = View.VISIBLE
++        if (!wasVisible) {
++            controls.visibility = View.GONE
++            if (!showedEdgeHint) {
++                showedEdgeHint = true
++                edgeHintBanner.alpha = 1f
++                edgeHintBanner.visibility = View.VISIBLE
++                edgeHintBanner.postDelayed({
++                    if (!isFinishing && videoVisible) {
++                        edgeHintBanner.animate().alpha(0f).setDuration(300L).withEndAction {
++                            edgeHintBanner.visibility = View.GONE
++                        }.start()
++                    }
++                }, 3500L)
++            }
++        }
++        updatePersistentToggleVisibility()
++        status.text = "Connected over $transport · Swipe down from top edge or press Back for controls"
+         reconnectButton.isEnabled = true
+         endButton.text = "Disconnect"
+     }
+@@ -281,11 +513,14 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+     private fun stopReceiver() {
+         generation += 1
+         dragging = false
++        deferringTopEdgeTouch = false
+         receiver?.stop()
+         receiver = null
+     }
+ 
+     override fun onDestroy() {
++        touchExplorationListener?.let { accessibilityManager.removeTouchExplorationStateChangeListener(it) }
++        touchExplorationListener = null
+         stopReceiver()
+         super.onDestroy()
+     }
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayPlugin.kt
+index eb36a45..e4aa9e9 100644
+--- a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayPlugin.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayPlugin.kt
+@@ -14,6 +14,18 @@ import org.kde.kdeconnect_tp.R
+ class DisplayPlugin : Plugin() {
+     private val currentOffer = MutableStateFlow<DisplayOffer?>(null)
+     internal val offer = currentOffer.asStateFlow()
++    private var awakeController: ScreenAwakeController? = null
++
++    override fun onCreate() {
++        awakeController = ScreenAwakeController(context) { status ->
++            if (device.isPaired && device.isReachable) {
++                device.sendPacket(NetworkPacket(PACKET_TYPE).apply {
++                    this["action"] = "keepAwakeState"
++                    this["state"] = status.wireValue
++                })
++            }
++        }
++    }
+ 
+     override val displayName: String
+         get() = context.getString(R.string.interlay_display_action)
+@@ -62,12 +74,19 @@ class DisplayPlugin : Plugin() {
+                 currentOffer.value = offer
+             }
+             "stop" -> if (currentOffer.value?.token == token) currentOffer.value = null
++            "keepAwake" -> {
++                val enabled = np.getBoolean("enabled", false)
++                val leaseMs = np.getLong("leaseMs", ScreenAwakeController.MAX_LEASE_MS)
++                awakeController?.updateLease(enabled, leaseMs)
++            }
+             else -> return false
+         }
+         return true
+     }
+ 
+     override fun onDestroy() {
++        awakeController?.releaseAll()
++        awakeController = null
+         currentOffer.value = null
+     }
+ 
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/ScreenAwakeController.kt b/src/main/java/org/kde/kdeconnect/plugins/display/ScreenAwakeController.kt
+new file mode 100644
+index 0000000..8e30dfb
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/ScreenAwakeController.kt
+@@ -0,0 +1,219 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect.plugins.display
++
++import android.app.KeyguardManager
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.os.Handler
++import android.os.Looper
++import android.os.PowerManager
++import kotlin.math.abs
++
++/**
++ * Pure policy separating preventing screen timeout from waking a sleeping or locked Android device.
++ * Respects manual power-button lock and bounded lease expiration.
++ */
++internal class ScreenAwakePolicy {
++    enum class Status(val wireValue: String) {
++        Off("off"),
++        Active("active"),
++        Sleeping("sleeping"),
++        Locked("locked")
++    }
++
++    var leaseRequested: Boolean = false
++        private set
++    var manuallyLockedDuringLease: Boolean = false
++        private set
++
++    fun evaluate(isInteractive: Boolean, isKeyguardLocked: Boolean): Status {
++        if (!leaseRequested) return Status.Off
++        if (!isInteractive || manuallyLockedDuringLease) return Status.Sleeping
++        if (isKeyguardLocked) return Status.Locked
++        return Status.Active
++    }
++
++    fun onLeaseCommand(enabled: Boolean, isInteractive: Boolean, isKeyguardLocked: Boolean): Status {
++        leaseRequested = enabled
++        if (!enabled) {
++            manuallyLockedDuringLease = false
++            return Status.Off
++        }
++        // A fresh or renewed lease while already interactive & unlocked keeps screen awake,
++        // but never overrides a manual screen-off until the user wakes/unlocks the device.
++        if (isInteractive && !isKeyguardLocked) {
++            manuallyLockedDuringLease = false
++        }
++        return evaluate(isInteractive, isKeyguardLocked)
++    }
++
++    fun onManualScreenOff(): Status {
++        if (leaseRequested) {
++            manuallyLockedDuringLease = true
++        }
++        return if (leaseRequested) Status.Sleeping else Status.Off
++    }
++
++    fun onUserUnlockedOrScreenInteractive(isInteractive: Boolean, isKeyguardLocked: Boolean): Status {
++        if (isInteractive && !isKeyguardLocked) {
++            manuallyLockedDuringLease = false
++        }
++        return evaluate(isInteractive, isKeyguardLocked)
++    }
++
++    fun onLeaseExpiredOrDisconnected(): Status {
++        leaseRequested = false
++        manuallyLockedDuringLease = false
++        return Status.Off
++    }
++}
++
++/**
++ * Pure policy for DisplayActivity's auto-hiding overlay controls, top-edge swipe gesture,
++ * TalkBack accessible fallback, and system Back behavior.
++ */
++internal object DisplayControlsPolicy {
++    fun shouldShowPersistentToggleButton(videoVisible: Boolean, touchExplorationEnabled: Boolean): Boolean {
++        // Hide the persistent "Display controls" button once the first frame appears,
++        // keeping an accessible target visible only when TalkBack touch exploration is active.
++        return videoVisible && touchExplorationEnabled
++    }
++
++    fun isTopEdgeRevealSwipe(
++        downY: Float,
++        currentX: Float,
++        currentY: Float,
++        downX: Float,
++        edgeZonePx: Float,
++        triggerDistancePx: Float,
++    ): Boolean {
++        if (downY > edgeZonePx) return false
++        val dy = currentY - downY
++        val dx = currentX - downX
++        return dy >= triggerDistancePx && dy > abs(dx)
++    }
++
++    enum class BackAction { ShowControls, CloseActivity }
++
++    fun onBackPressed(videoVisible: Boolean, controlsVisible: Boolean): BackAction {
++        return if (videoVisible && !controlsVisible) {
++            BackAction.ShowControls
++        } else {
++            BackAction.CloseActivity
++        }
++    }
++}
++
++internal class ScreenAwakeController(
++    private val context: Context,
++    private val onStateChanged: (ScreenAwakePolicy.Status) -> Unit,
++) {
++    companion object {
++        const val MAX_LEASE_MS = 45_000L
++    }
++
++    private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
++    private val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
++    private val handler = Handler(Looper.getMainLooper())
++    private val policy = ScreenAwakePolicy()
++    private var wakeLock: PowerManager.WakeLock? = null
++    private var receiverRegistered = false
++    private var lastReported: ScreenAwakePolicy.Status? = null
++
++    private val expireRunnable = Runnable {
++        releaseWakeLock()
++        report(policy.onLeaseExpiredOrDisconnected())
++    }
++
++    private val screenReceiver = object : BroadcastReceiver() {
++        override fun onReceive(ctx: Context?, intent: Intent?) {
++            when (intent?.action) {
++                Intent.ACTION_SCREEN_OFF -> {
++                    // Respect manual lock immediately and leave system timeout unchanged.
++                    releaseWakeLock()
++                    report(policy.onManualScreenOff())
++                }
++                Intent.ACTION_USER_PRESENT, Intent.ACTION_SCREEN_ON -> {
++                    val status = policy.onUserUnlockedOrScreenInteractive(power.isInteractive, keyguard.isKeyguardLocked)
++                    syncWakeLock(status, MAX_LEASE_MS)
++                    report(status)
++                }
++            }
++        }
++    }
++
++    fun updateLease(enabled: Boolean, requestedLeaseMs: Long) {
++        handler.post {
++            val boundedMs = requestedLeaseMs.coerceIn(5_000L, MAX_LEASE_MS)
++            handler.removeCallbacks(expireRunnable)
++            if (enabled) {
++                ensureReceiver()
++                handler.postDelayed(expireRunnable, boundedMs)
++            } else {
++                unregisterReceiver()
++            }
++            val status = policy.onLeaseCommand(enabled, power.isInteractive, keyguard.isKeyguardLocked)
++            syncWakeLock(status, boundedMs)
++            report(status)
++        }
++    }
++
++    fun releaseAll() {
++        handler.post {
++            handler.removeCallbacks(expireRunnable)
++            unregisterReceiver()
++            releaseWakeLock()
++            policy.onLeaseExpiredOrDisconnected()
++            lastReported = null
++        }
++    }
++
++    @Suppress("DEPRECATION")
++    private fun syncWakeLock(status: ScreenAwakePolicy.Status, leaseMs: Long) {
++        if (status == ScreenAwakePolicy.Status.Active) {
++            // SCREEN_BRIGHT_WAKE_LOCK without ACQUIRE_CAUSES_WAKEUP prevents timeout without waking a sleeping device.
++            val lock = wakeLock ?: power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "Interlay:KeepAwake").apply {
++                setReferenceCounted(false)
++                wakeLock = this
++            }
++            try {
++                lock.acquire(leaseMs)
++            } catch (_: SecurityException) {
++                releaseWakeLock()
++            }
++        } else {
++            releaseWakeLock()
++        }
++    }
++
++    private fun releaseWakeLock() {
++        wakeLock?.let { if (it.isHeld) it.release() }
++        wakeLock = null
++    }
++
++    private fun ensureReceiver() {
++        if (receiverRegistered) return
++        val filter = IntentFilter().apply {
++            addAction(Intent.ACTION_SCREEN_OFF)
++            addAction(Intent.ACTION_SCREEN_ON)
++            addAction(Intent.ACTION_USER_PRESENT)
++        }
++        context.registerReceiver(screenReceiver, filter)
++        receiverRegistered = true
++    }
++
++    private fun unregisterReceiver() {
++        if (!receiverRegistered) return
++        try { context.unregisterReceiver(screenReceiver) } catch (_: Exception) {}
++        receiverRegistered = false
++    }
++
++    private fun report(status: ScreenAwakePolicy.Status) {
++        if (lastReported != status) {
++            lastReported = status
++            onStateChanged(status)
++        }
++    }
++}
 diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
 index d2c46cb..ed2db1d 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
@@ -378,3 +1043,96 @@ index a789092..98d1df4 100644
                              }
                              if (columns == 2) {
                                  androidx.compose.foundation.Image(painterResource(R.drawable.interlay_mark), null, Modifier.size(128.dp))
+diff --git a/src/test/java/org/kde/kdeconnect/DisplayControlTest.kt b/src/test/java/org/kde/kdeconnect/DisplayControlTest.kt
+new file mode 100644
+index 0000000..4797114
+--- /dev/null
++++ b/src/test/java/org/kde/kdeconnect/DisplayControlTest.kt
+@@ -0,0 +1,87 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import org.kde.kdeconnect.plugins.display.DisplayControlsPolicy
++import org.kde.kdeconnect.plugins.display.ScreenAwakePolicy
++
++class DisplayControlTest {
++    @Test
++    fun keepAwakeSeparatesPreventingTimeoutFromWakingAndRespectsManualLock() {
++        val policy = ScreenAwakePolicy()
++        assertEquals(ScreenAwakePolicy.Status.Off, policy.evaluate(isInteractive = true, isKeyguardLocked = false))
++
++        // Sleeping screen is NEVER forced awake by keep-awake lease.
++        assertEquals(
++            ScreenAwakePolicy.Status.Sleeping,
++            policy.onLeaseCommand(enabled = true, isInteractive = false, isKeyguardLocked = true)
++        )
++
++        // Screen turns on at lock screen: still Locked until unlocked.
++        assertEquals(
++            ScreenAwakePolicy.Status.Locked,
++            policy.onUserUnlockedOrScreenInteractive(isInteractive = true, isKeyguardLocked = true)
++        )
++
++        // User unlocks device: timeout hold becomes Active.
++        assertEquals(
++            ScreenAwakePolicy.Status.Active,
++            policy.onUserUnlockedOrScreenInteractive(isInteractive = true, isKeyguardLocked = false)
++        )
++
++        // User manually locks screen via power button: immediately yields to Sleeping and will not fight lock.
++        assertEquals(ScreenAwakePolicy.Status.Sleeping, policy.onManualScreenOff())
++        assertEquals(
++            ScreenAwakePolicy.Status.Sleeping,
++            policy.onLeaseCommand(enabled = true, isInteractive = false, isKeyguardLocked = true)
++        )
++
++        // Disconnect or lease expiry resets to Off so normal system timeout resumes.
++        assertEquals(ScreenAwakePolicy.Status.Off, policy.onLeaseExpiredOrDisconnected())
++    }
++
++    @Test
++    fun displayControlsHidePersistentButtonOnFirstFrameAndKeepEdgeBackAndTalkBackPaths() {
++        // Persistent button hidden during full-screen video unless TalkBack touch exploration is active.
++        assertFalse(DisplayControlsPolicy.shouldShowPersistentToggleButton(videoVisible = false, touchExplorationEnabled = false))
++        assertFalse(DisplayControlsPolicy.shouldShowPersistentToggleButton(videoVisible = true, touchExplorationEnabled = false))
++        assertTrue(DisplayControlsPolicy.shouldShowPersistentToggleButton(videoVisible = true, touchExplorationEnabled = true))
++
++        // Top-edge downward swipe reveals controls; mid-screen or horizontal drags do not false-trigger.
++        assertTrue(
++            DisplayControlsPolicy.isTopEdgeRevealSwipe(
++                downY = 12f, currentX = 210f, currentY = 64f, downX = 200f,
++                edgeZonePx = 28f, triggerDistancePx = 36f
++            )
++        )
++        assertFalse(
++            DisplayControlsPolicy.isTopEdgeRevealSwipe(
++                downY = 80f, currentX = 200f, currentY = 180f, downX = 200f,
++                edgeZonePx = 28f, triggerDistancePx = 36f
++            )
++        )
++        assertFalse(
++            DisplayControlsPolicy.isTopEdgeRevealSwipe(
++                downY = 12f, currentX = 280f, currentY = 60f, downX = 200f,
++                edgeZonePx = 28f, triggerDistancePx = 36f
++            )
++        )
++
++        // System Back reopens controls during full-screen video, and exits cleanly when controls are open or disconnected.
++        assertEquals(
++            DisplayControlsPolicy.BackAction.ShowControls,
++            DisplayControlsPolicy.onBackPressed(videoVisible = true, controlsVisible = false)
++        )
++        assertEquals(
++            DisplayControlsPolicy.BackAction.CloseActivity,
++            DisplayControlsPolicy.onBackPressed(videoVisible = true, controlsVisible = true)
++        )
++        assertEquals(
++            DisplayControlsPolicy.BackAction.CloseActivity,
++            DisplayControlsPolicy.onBackPressed(videoVisible = false, controlsVisible = true)
++        )
++    }
++}

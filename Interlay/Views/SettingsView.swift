@@ -603,6 +603,7 @@ struct DevicesSettings: View {
                         get: { device.isNotificationSyncEnabled },
                         set: { viewModel.setSync(deviceId: device.deviceId, clipboard: device.isClipboardSyncEnabled, notifications: $0) }
                     ))
+                    KeepAwakeDeviceSetting(deviceId: device.deviceId)
                     ReceiveFolderSetting(device: device)
                     LabeledContent("Paired", value: device.pairedDate.formatted(date: .abbreviated, time: .omitted))
                     if let lastSeen = device.lastSeenDate {
@@ -636,6 +637,24 @@ struct DevicesSettings: View {
         } message: { device in
             Text("You'll need to pair again from \(device.deviceName) to reconnect.")
         }
+    }
+}
+
+private struct KeepAwakeDeviceSetting: View {
+    let deviceId: String
+    private let awake = ScreenAwakeManager.shared
+
+    var body: some View {
+        let enabled = awake.isEnabled(for: deviceId)
+        let state = awake.state(for: deviceId)
+        Toggle(isOn: Binding(
+            get: { enabled },
+            set: { awake.setEnabled($0, for: deviceId) }
+        )) {
+            Text("Keep Android screen awake")
+            Text(state.statusText)
+        }
+        .disabled(!enabled && !awake.isAvailable(for: deviceId))
     }
 }
 

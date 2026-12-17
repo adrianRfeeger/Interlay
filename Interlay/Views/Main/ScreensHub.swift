@@ -75,6 +75,7 @@ struct ScreensHub: View {
                         openWindow(id: "remote-input", value: device.id)
                     }.disabled(device.onRemoteInput == nil)
                 }
+                KeepAndroidAwakeCard(device: device)
             }.padding(20)
         }.onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             displays = NSScreen.screens
@@ -120,6 +121,39 @@ struct ScreensHub: View {
             }.padding(16).frame(maxWidth: .infinity, minHeight: 134, alignment: .topLeading)
                 .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.plain)
+    }
+}
+
+private struct KeepAndroidAwakeCard: View {
+    let device: DeviceViewModel
+    private let awake = ScreenAwakeManager.shared
+
+    var body: some View {
+        let state = awake.state(for: device.id)
+        let enabled = awake.isEnabled(for: device.id)
+        HStack(spacing: 14) {
+            Image(systemName: state.isActiveHold ? "sun.max.fill" : "sun.max")
+                .font(.title3)
+                .foregroundStyle(state.isActiveHold ? .orange : .secondary)
+                .frame(width: 38, height: 38)
+                .background((state.isActiveHold ? Color.orange : Color.secondary).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Keep Android screen awake").font(.headline)
+                Text(state.statusText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle("Keep Android screen awake", isOn: Binding(
+                get: { enabled },
+                set: { awake.setEnabled($0, for: device.id) }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .disabled(!enabled && !awake.isAvailable(for: device.id))
+        }
+        .padding(16)
+        .workspaceCard(radius: 16)
     }
 }
 
