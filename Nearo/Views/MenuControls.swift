@@ -81,8 +81,8 @@ struct MenuDeviceHeader: View {
                     .padding(.leading, 14).padding(.trailing, 5)
                     .frame(height: 64).contentShape(.rect)
             }
-            .accessibilityLabel("Open " + device.name + " in Nearo")
-            .help("Open " + device.name + " in Nearo")
+            .accessibilityLabel("Open " + device.name + " in Interlay")
+            .help("Open " + device.name + " in Interlay")
             Button(action: chooseDevice) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -166,7 +166,7 @@ struct MenuDetailHeader: View {
             }
                 .accessibilityLabel("Back")
                 .buttonStyle(.plain)
-                .help("Back to Nearo controls")
+                .help("Back to Interlay controls")
         }
     }
 }

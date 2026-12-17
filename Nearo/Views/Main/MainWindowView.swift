@@ -464,10 +464,10 @@ public struct NearoCommands: Commands {
 
     public var body: some Commands {
         CommandGroup(replacing: .appTermination) {
-            Button("Quit Nearo", action: NearoAppDelegate.quit).keyboardShortcut("q")
+            Button("Quit Interlay", action: NearoAppDelegate.quit).keyboardShortcut("q")
         }
         CommandGroup(replacing: .appInfo) {
-            Button("About Nearo") { NearoCredits.showAboutPanel() }
+            Button("About Interlay") { NearoCredits.showAboutPanel() }
             Button("Check for Updates…") { UpdateController.shared.checkForUpdates() }
         }
 

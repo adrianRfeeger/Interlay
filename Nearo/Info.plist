@@ -11,8 +11,8 @@
 		<string>_kdeconnect._udp</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Nearo uses Bluetooth to connect with your phone and sync the call history you allow it to share.</string>
+	<string>Interlay uses Bluetooth to connect with your phone and sync the call history you allow it to share.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>Nearo uses Bluetooth to communicate with your paired phone.</string>
+	<string>Interlay uses Bluetooth to communicate with your paired phone.</string>
 </dict>
 </plist>

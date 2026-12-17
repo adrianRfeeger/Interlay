@@ -172,7 +172,7 @@ final class WebAccess {
                     try await Task.sleep(for: .milliseconds(250))
                 }
                 guard routeID == id else { return }
-                guard usesApacheAddress else { throw WebFailure("Apache hasn’t routed nearo.local to Nearo. Your address with a port is still available.") }
+                guard usesApacheAddress else { throw WebFailure("Apache hasn’t routed nearo.local to Interlay. Your address with a port is still available.") }
             } catch is CancellationError { return }
             catch {
                 if routeID == id { apacheProblem = error.localizedDescription }
@@ -284,7 +284,7 @@ final class WebAccess {
         if let source = request.headers["origin"], source != origin { return .error(403, "Origin denied.") }
 
         if request.method == "GET", request.path == "/nearo-logo.png" {
-            guard let logo = Self.logoPNG else { return .error(500, "The Nearo logo is missing.") }
+            guard let logo = Self.logoPNG else { return .error(500, "The Interlay logo is missing.") }
             return WebResponse(logo, mime: "image/png")
         }
         let resources = ["/": ("html", "text/html"), "/workspace.css": ("css", "text/css"),
@@ -295,7 +295,7 @@ final class WebAccess {
             return WebResponse(data, mime: mime + "; charset=utf-8")
         }
         guard !token.isEmpty, request.headers["authorization"] == "Bearer " + token else {
-            return .error(401, "Open the private link in Nearo Settings.")
+            return .error(401, "Open the private link in Interlay Settings.")
         }
         do {
             let api = WebWorkspace(model: model, domainAddress: domainAddress, ipAddress: ipAddress)
@@ -305,7 +305,7 @@ final class WebAccess {
             case ("POST", "/api/action"):
                 guard request.headers["origin"] == origin,
                       request.headers["content-type"]?.components(separatedBy: ";").first == "application/json" else {
-                    return .error(403, "Use the Nearo web interface.")
+                    return .error(403, "Use the Interlay web interface.")
                 }
                 let action = try JSONDecoder().decode(WebAction.self, from: request.body)
                 if action.name == "stopWeb" {

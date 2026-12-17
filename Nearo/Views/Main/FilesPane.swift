@@ -46,6 +46,19 @@ struct FilesPane: View {
 private struct PhoneDriveSection: View {
     let device: DeviceViewModel
     @Bindable private var files = PhoneFilesController.shared
+    @State private var driveError: String?
+    @State private var checking = false
+
+    private func checkDrive() async {
+        checking = true
+        defer { checking = false }
+        do {
+            _ = try await files.storageFolders(for: device.id)
+            if !Task.isCancelled { driveError = nil }
+        } catch {
+            if !Task.isCancelled { driveError = error.localizedDescription }
+        }
+    }
 
     var body: some View {
         let state = files.driveState(for: device.id)
@@ -53,8 +66,8 @@ private struct PhoneDriveSection: View {
             HStack {
                 Text("Phone drive").font(.headline)
                 Spacer()
-                ConnectionDot(connected: state == .mounted)
-                Text(title(for: state)).font(.caption).foregroundStyle(.secondary)
+                ConnectionDot(connected: state == .mounted && driveError == nil)
+                Text(state == .mounted && driveError != nil ? "Storage unavailable" : title(for: state)).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
                 WorkspaceIcon.drive.view(23).foregroundStyle(.white)
@@ -62,12 +75,14 @@ private struct PhoneDriveSection: View {
                     .background(Color.gray.gradient, in: .rect(cornerRadius: 9))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(device.name) storage").fontWeight(.semibold)
-                    Text(detail(for: state)).font(.callout).foregroundStyle(.secondary)
+                    Text(state == .mounted ? driveError ?? detail(for: state) : detail(for: state)).font(.callout).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 8) {
                 switch state {
                 case .mounted:
+                    Button("Check drive") { Task { await checkDrive() } }
+                        .disabled(checking)
                     Button("Eject") { files.eject(device.id) }
                         .glassButton()
                     Button("Show in Finder") { files.showInFinder(device.id) }
@@ -86,6 +101,10 @@ private struct PhoneDriveSection: View {
             }
         }
         .padding(15).workspaceCard()
+        .task(id: device.id + String(describing: state)) {
+            driveError = nil
+            if state == .mounted { await checkDrive() }
+        }
     }
 
     private func title(for state: PhoneFilesController.DriveState) -> String {

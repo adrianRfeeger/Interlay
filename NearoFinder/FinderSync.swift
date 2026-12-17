@@ -35,7 +35,7 @@ final class FinderSync: FIFinderSync {
         switch menuDevices.count {
         case 0:
             // Nearo isn't running or nothing is connected; Nearo explains which.
-            menu.addItem(sendItem("Send with Nearo", image: nearoIcon, tag: -1))
+            menu.addItem(sendItem("Send with Interlay", image: nearoIcon, tag: -1))
         case 1:
             let device = menuDevices[0]
             menu.addItem(sendItem("Send to \(device.name)", image: nearoIcon, tag: 0))
@@ -45,7 +45,7 @@ final class FinderSync: FIFinderSync {
                 let symbol = NSImage(systemSymbolName: device.symbol, accessibilityDescription: nil)
                 submenu.addItem(sendItem(device.name, image: symbol, tag: index))
             }
-            let parent = NSMenuItem(title: "Send with Nearo", action: nil, keyEquivalent: "")
+            let parent = NSMenuItem(title: "Send with Interlay", action: nil, keyEquivalent: "")
             parent.image = nearoIcon
             parent.submenu = submenu
             menu.addItem(parent)

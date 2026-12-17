@@ -33,7 +33,7 @@ struct MirrorSettingsView: View {
                     }
                     .disabled(mirror.blocksExtension)
                 } else {
-                    Text("Connect a paired Android device with Nearo mirroring support to start.")
+                    Text("Connect a paired Android device with Interlay mirroring support to start.")
                         .foregroundStyle(.secondary)
                 }
             }

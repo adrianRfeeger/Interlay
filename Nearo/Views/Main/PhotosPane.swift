@@ -35,6 +35,9 @@ public struct PhotosPane: View {
         ZStack {
             VStack(spacing: 0) {
                 topBar
+                if let error = device.photoError {
+                    Label(error, systemImage: "exclamationmark.triangle").padding()
+                }
 
                 if device.photos.isEmpty && device.isLoadingPhotos {
                     loadingView
@@ -64,9 +67,9 @@ public struct PhotosPane: View {
         .animation(.easeOut(duration: 0.15), value: previewPhoto != nil)
         .onAppear {
             recomputeFilters()
-            if device.photos.isEmpty {
-                device.refreshPhotos()
-            }
+        }
+        .task(id: device.id + String(PhoneFilesController.shared.mountedDevices.contains(device.id))) {
+            if device.status == .connected { device.refreshPhotos() }
         }
         .onChange(of: device.photos) {
             selectedPhotos.formIntersection(device.photos.map(\.id))
@@ -184,7 +187,7 @@ public struct PhotosPane: View {
 
     private var summaryText: String {
         if searchText.isEmpty && (selectedFolder == nil || selectedFolder == "All") {
-            return "\(device.photos.count) Photos"
+            return device.photos.count == 1 ? "1 Photo" : "\(device.photos.count) Photos"
         } else {
             return "\(filteredPhotos.count) of \(device.photos.count) Photos"
         }
@@ -246,9 +249,9 @@ public struct PhotosPane: View {
 
     private var emptyGalleryView: some View {
         ContentUnavailableView {
-            Label("No Photos Found", systemImage: "photo.stack.fill")
+            Label(device.photoError == nil ? "No Photos Found" : "Photos unavailable", systemImage: "photo.stack.fill")
         } description: {
-            Text("Make sure \(device.name) is connected and mounted, and has photos stored in DCIM, Pictures, or Downloads.")
+            if device.photoError == nil { Text("Make sure \(device.name) is connected and mounted, and has photos stored in DCIM, Pictures, or Downloads.") }
         } actions: {
             Button("Scan for Photos") {
                 device.refreshPhotos()
@@ -293,7 +296,7 @@ private struct PhotoGridCell: View {
         self.isSelected = isSelected
         self.onSelect = onSelect
         // Fast-path: Synchronous RAM cache hit eliminates initial blank flicker
-        _thumbnail = State(initialValue: PhotoThumbnailService.shared.cachedThumbnail(for: photo.id))
+        _thumbnail = State(initialValue: PhotoThumbnailService.shared.cachedThumbnail(for: photo, deviceId: deviceId))
     }
 
     var body: some View {
@@ -326,7 +329,8 @@ private struct PhotoGridCell: View {
             .accessibilityLabel((isSelected ? "Deselect " : "Select ") + photo.name)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
-        .task(id: photo.id) {
+        .task(id: PhotoThumbnailService.shared.key(for: photo, deviceId: deviceId)) {
+            thumbnail = PhotoThumbnailService.shared.cachedThumbnail(for: photo, deviceId: deviceId)
             if thumbnail == nil {
                 let img = await PhotoThumbnailService.shared.thumbnail(for: photo, deviceId: deviceId)
                 if !Task.isCancelled {
@@ -402,7 +406,7 @@ private struct PhotoPreviewModal: View {
                     .padding(.bottom, 16)
             }
         }
-        .task(id: photo.id) {
+        .task(id: PhotoThumbnailService.shared.key(for: photo, deviceId: deviceId)) {
             loadPhotoData()
         }
         .alert("Couldn’t save photo", isPresented: Binding(get: { downloadError != nil }, set: { if !$0 { downloadError = nil } })) {
@@ -604,7 +608,7 @@ private struct PhotoPreviewModal: View {
         fullImage = nil
         isSavedToDownloads = false
 
-        previewThumbnail = PhotoThumbnailService.shared.cachedThumbnail(for: photo.id)
+        previewThumbnail = PhotoThumbnailService.shared.cachedThumbnail(for: photo, deviceId: deviceId)
 
         let fileURL = photo.url
         Task.detached(priority: .userInitiated) {

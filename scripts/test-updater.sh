@@ -45,19 +45,19 @@ xcode=(xcodebuild -project Nearo.xcodeproj -scheme Nearo -destination "platform=
 "${xcode[@]}" build -quiet
 fixture="$work/fixture"
 mkdir -p "$fixture" "$work/new"
-ditto .build/Build/Products/Debug/Nearo.app "$fixture/old.app"
-ditto "$fixture/old.app" "$work/new/Nearo.app"
+ditto .build/Build/Products/Debug/Interlay.app "$fixture/old.app"
+ditto "$fixture/old.app" "$work/new/Interlay.app"
 for entry in "old 1.0.0" "new 1.0.1"; do
   name=${entry%% *}
-  app="$work/new/Nearo.app"
+  app="$work/new/Interlay.app"
   if [[ "$name" == old ]]; then app="$fixture/old.app"; fi
   plutil -replace CFBundleShortVersionString -string "${entry##* }" "$app/Contents/Info.plist"
   codesign --force --deep --keychain "$keychain" --sign "$identity" "$app"
   codesign --verify --strict --deep "$app"
 done
-ditto -c -k --keepParent "$work/new/Nearo.app" "$fixture/new.zip"
-codesign --force --deep --sign - "$work/new/Nearo.app"
-ditto -c -k --keepParent "$work/new/Nearo.app" "$fixture/adhoc.zip"
+ditto -c -k --keepParent "$work/new/Interlay.app" "$fixture/new.zip"
+codesign --force --deep --sign - "$work/new/Interlay.app"
+ditto -c -k --keepParent "$work/new/Interlay.app" "$fixture/adhoc.zip"
 
 python3 - "$fixture" "$work/port" <<'PY' &
 import functools, http.server, pathlib, sys
@@ -91,7 +91,7 @@ server="http://127.0.0.1:$(cat "$work/port")"
 label=AppleSilicon
 [[ $(uname -m) != x86_64 ]] || label=Intel
 digest=$(shasum -a 256 "$fixture/new.zip")
-jq -n --arg url "$server" --arg name "Nearo-1.0.1-$label.zip" --arg digest "sha256:${digest%% *}" \
+jq -n --arg url "$server" --arg name "Interlay-1.0.1-$label.zip" --arg digest "sha256:${digest%% *}" \
   --argjson size "$(wc -c < "$fixture/new.zip")" \
   '{tag_name:"v1.0.1",draft:false,prerelease:false,html_url:$url,assets:[{name:$name,size:$size,digest:$digest,browser_download_url:($url+"/new.zip")}]}' \
   > "$fixture/latest.json"

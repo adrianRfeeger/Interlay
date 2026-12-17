@@ -12,12 +12,12 @@ nonisolated enum ApacheSetup {
                 throw WebFailure("This option requires the built-in Apache server to be running on this Mac.")
             }
             guard !FileManager.default.fileExists(atPath: "/private/etc/apache2/other/zz-nearo.conf") else {
-                throw WebFailure("A Nearo Apache configuration already exists. Check that Apache has loaded it and forwards nearo.local to port 8765.")
+                throw WebFailure("A Interlay Apache configuration already exists. Check that Apache has loaded it and forwards nearo.local to port 8765.")
             }
             let message = try run("/usr/bin/osascript", [
                 "-e", "on run argv",
                 "-e", "try",
-                "-e", #"do shell script (item 1 of argv) with administrator privileges with prompt "Configure Apache to serve Nearo at http://nearo.local on this Mac.""#,
+                "-e", #"do shell script (item 1 of argv) with administrator privileges with prompt "Configure Apache to serve Interlay at http://nearo.local on this Mac.""#,
                 "-e", "on error number -128", "-e", #"return "cancelled""#,
                 "-e", "end try", "-e", "end run", command
             ])
@@ -52,7 +52,7 @@ nonisolated enum ApacheSetup {
     [ "$(ps -p "$pid" -o comm=)" = /usr/sbin/httpd ] || fail 'Portless setup requires the built-in Apache server.'
     dir=/private/etc/apache2/other
     target=$dir/zz-nearo.conf
-    [ ! -e "$target" ] && [ ! -L "$target" ] || fail 'An Apache configuration for Nearo already exists. Check that Apache has loaded it.'
+    [ ! -e "$target" ] && [ ! -L "$target" ] || fail 'An Apache configuration for Interlay already exists. Check that Apache has loaded it.'
     current=$(/usr/sbin/httpd -t -D DUMP_VHOSTS)
     case "$current" in *nearo.local*) fail 'Apache already defines nearo.local. Check that it forwards to 127.0.0.1:8765.' ;; esac
     stage=$(mktemp "$dir/.nearo.XXXXXXXX")
@@ -84,7 +84,7 @@ nonisolated enum ApacheSetup {
     SITE
     /usr/sbin/httpd -t -c "Include $stage"
     chmod 644 "$stage"
-    ln "$stage" "$target" || fail 'Could not add the Nearo site.'
+    ln "$stage" "$target" || fail 'Could not add the Interlay site.'
     if ! loaded=$(/usr/sbin/httpd -t -D DUMP_VHOSTS) ||
        ! printf '%s\n' "$loaded" | grep -F 'nearo.local' | grep -qF 'zz-nearo.conf:' ||
        printf '%s\n' "$loaded" | grep -q 'default server nearo.local ' ||

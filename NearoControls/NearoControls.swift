@@ -29,7 +29,7 @@ private extension DeviceControl {
             }
         }
         .displayName(title)
-        .description("Use this action on the device selected in Nearo.")
+        .description("Use this action on the device selected in Interlay.")
     }
 }
 

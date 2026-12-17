@@ -209,8 +209,8 @@ private struct PhoneFilesSection: View {
                 TextField("Wireless debugging address", text: $address, prompt: Text("192.168.1.20:37123"))
                     .onChange(of: address) { files.setADBAddress(address, for: deviceId) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Use the IP address and port shown in Developer options › Wireless debugging on the phone. The port changes when wireless debugging restarts; until you update it, Nearo uses KDE Connect instead.")
-                    Text("ADB gives Nearo full access to the phone, and needs adb on this Mac (brew install android-platform-tools).")
+                    Text("Use the IP address and port shown in Developer options › Wireless debugging on the phone. The port changes when wireless debugging restarts; until you update it, Interlay uses KDE Connect instead.")
+                    Text("ADB gives Interlay full access to the phone, and needs adb on this Mac (brew install android-platform-tools).")
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -254,8 +254,8 @@ public enum NearoCredits {
     public static let author = "Anwarul Islam"
     public static let authorURL = URL(string: "https://github.com/anwarulislam")!
     public static let websiteURL = URL(string: "https://anwar.bd")!
-    public static let sourceURL = URL(string: "https://github.com/anwarulislam/Nearo")!
-    public static let issuesURL = URL(string: "https://github.com/anwarulislam/Nearo/issues")!
+    public static let sourceURL = URL(string: "https://github.com/adrianRfeeger/Interlay")!
+    public static let originalURL = URL(string: "https://github.com/anwarulislam/nearo")!
 
     public static var version: String {
         let info = Bundle.main.infoDictionary
@@ -267,11 +267,11 @@ public enum NearoCredits {
     /// Credits for the standard About panel.
     public static var aboutPanelCredits: NSAttributedString {
         let text = NSMutableAttributedString(
-            string: "Nearo — Native macOS Companion for Android\nCreated by \(author)\n",
+            string: "Interlay for macOS\nBased on Nearo by \(author)\n",
             attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)]
         )
         text.append(NSAttributedString(
-            string: "github.com/anwarulislam/Nearo • anwar.bd",
+            string: "github.com/adrianRfeeger/Interlay",
             attributes: [.link: sourceURL, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]
         ))
         let paragraph = NSMutableParagraphStyle()
@@ -297,7 +297,7 @@ struct AboutSettings: View {
                         .resizable()
                         .frame(width: 72, height: 72)
                         .accessibilityHidden(true)
-                    Text("Nearo")
+                    Text("Interlay")
                         .font(.title2.weight(.semibold))
                     Text(NearoCredits.version)
                         .font(.callout)
@@ -319,22 +319,22 @@ struct AboutSettings: View {
             }
 
             Section {
-                LabeledContent("Author") {
+                LabeledContent("Original Nearo author") {
                     Link(NearoCredits.author, destination: NearoCredits.authorURL)
                 }
-                LabeledContent("Website") {
+                LabeledContent("Original author’s website") {
                     Link("anwar.bd", destination: NearoCredits.websiteURL)
                 }
                 LabeledContent("Source Code") {
-                    Link("github.com/anwarulislam/Nearo", destination: NearoCredits.sourceURL)
+                    Link("github.com/adrianRfeeger/Interlay", destination: NearoCredits.sourceURL)
                 }
-                LabeledContent("Found a bug?") {
-                    Link("Report an issue", destination: NearoCredits.issuesURL)
+                LabeledContent("Original project") {
+                    Link("Nearo", destination: NearoCredits.originalURL)
                 }
             }
 
             Section {
-                Text("Nearo is a lightweight, high-performance native macOS companion for Android built on the KDE Connect protocol. It is an independent open-source project and isn't affiliated with KDE.")
+                Text("Interlay connects your Mac and Android devices using the KDE Connect protocol. It is an independent project based on Nearo and is not affiliated with KDE.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -345,7 +345,7 @@ struct AboutSettings: View {
 
     private var lastCheckedText: String {
         if let release = updates.availableRelease {
-            return "Nearo \(release.version) is available."
+            return "Interlay \(release.version) is available."
         }
         guard let date = updates.lastChecked else { return "Not checked yet." }
         return "Last checked \(date.formatted(.relative(presentation: .named)))."
@@ -386,11 +386,11 @@ private struct GeneralSettings: View {
                 ))
                 Toggle(isOn: $reduceMotion) {
                     Text("Reduce motion")
-                    Text("Turns off Nearo's animations, such as the drop highlight and list changes.")
+                    Text("Turns off Interlay's animations, such as the drop highlight and list changes.")
                 }
                 Toggle(isOn: $copyCodes) {
                     Text("Copy verification codes automatically")
-                    Text("When a notification from your phone contains a sign-in code, Nearo puts it on the clipboard.")
+                    Text("When a notification from your phone contains a sign-in code, Interlay puts it on the clipboard.")
                 }
                 Toggle(isOn: $showCallCard) {
                     Text("Show calls in a floating card")
@@ -451,7 +451,7 @@ private struct WebAccessSettings: View {
 
     var body: some View {
         Section("Web access") {
-            Toggle("Serve Nearo in a browser", isOn: Binding(get: { access.enabled }, set: access.setEnabled))
+            Toggle("Serve Interlay in a browser", isOn: Binding(get: { access.enabled }, set: access.setEnabled))
             if let link = access.link, let domain = access.domainAddress, let ip = access.ipAddress {
                 if ip.port == 8765 {
                     Toggle("Use Apache for a portless address", isOn: Binding(
@@ -471,7 +471,7 @@ private struct WebAccessSettings: View {
                 LabeledContent("Domain", value: domain.absoluteString).textSelection(.enabled)
                 LabeledContent("Loopback IP", value: ip.absoluteString).textSelection(.enabled)
                 HStack {
-                    Text("Available only on this Mac while Nearo is running.").font(.caption).foregroundStyle(.secondary)
+                    Text("Available only on this Mac while Interlay is running.").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("Copy private link") {
                         NSPasteboard.general.clearContents()
@@ -505,7 +505,7 @@ private struct TailscaleSection: View {
         } header: {
             Text("Tailscale")
         } footer: {
-            Text("Connects to your phone from anywhere when both devices are on your Tailscale network. Nearo only contacts Android and iOS devices signed in to your own Tailscale account.")
+            Text("Connects to your phone from anywhere when both devices are on your Tailscale network. Interlay only contacts Android and iOS devices signed in to your own Tailscale account.")
                 .foregroundStyle(.secondary)
         }
     }
@@ -577,7 +577,7 @@ private struct DevicesSettings: View {
         Form {
             if viewModel.pairedDevices.isEmpty {
                 Section {
-                    Text("No paired devices. Pair from KDE Connect on your phone, or from the Nearo window.")
+                    Text("No paired devices. Pair from KDE Connect on your phone, or from the Interlay window.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -707,7 +707,7 @@ private struct PermissionsSettings: View {
                     }
                 }
             } footer: {
-                Text("Nearo talks to your devices directly, over your local network or Tailscale. Nothing is sent to a server.")
+                Text("Interlay talks to your devices directly, over your local network or Tailscale. Nothing is sent to a server.")
                     .foregroundStyle(.secondary)
             }
 

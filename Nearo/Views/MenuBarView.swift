@@ -120,18 +120,18 @@ public struct MenuBarView: View {
         }
         if !appModel.availableDevices.isEmpty { nearbyCard }
         if let release = UpdateController.shared.availableRelease {
-            MenuControl("Update to Nearo \(release.version)…", icon: .download) {
+            MenuControl("Update to Interlay \(release.version)…", icon: .download) {
                 onDismiss?()
                 UpdateController.shared.showWindow()
             }
         }
         HStack(spacing: 12) {
-            MenuControl("Open Nearo", icon: .monitor) { openMainWindow() }
+            MenuControl("Open Interlay", icon: .monitor) { openMainWindow() }
             MenuControl("Settings", icon: .settings, compact: true) {
                 appModel.settingsTab = .general
                 openMainWindow()
             }
-            MenuControl("Quit Nearo", system: "power", compact: true, action: NearoAppDelegate.quit)
+            MenuControl("Quit Interlay", system: "power", compact: true, action: NearoAppDelegate.quit)
         }
     }
 
@@ -216,7 +216,7 @@ public struct MenuBarView: View {
                 } label: {
                     HStack {
                         Image(systemName: "globe").foregroundStyle(theme.color(.accent))
-                        Text("Open Nearo on Web").fontWeight(.medium)
+                        Text("Open Interlay on Web").fontWeight(.medium)
                         Spacer()
                         Image(systemName: "arrow.up.right").imageScale(.small)
                     }

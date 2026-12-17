@@ -21,7 +21,7 @@ public struct VirtualDisplayConfig: Sendable, Equatable {
         height: Int = 1080,
         refreshRate: Double = 60.0,
         hiDPI: Bool = false,
-        name: String = "Nearo Android Display"
+        name: String = "Interlay Android Display"
     ) {
         self.width = width
         self.height = height

@@ -4,7 +4,7 @@ import Foundation
 enum NearoControlAction: String, AppEnum {
     case ring, clipboard, sendFiles, playback, switchDevice, nowPlaying
 
-    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Nearo action")
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Interlay action")
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
         .ring: "Ring Phone", .clipboard: "Send Clipboard", .sendFiles: "Send Files", .playback: "Play or Pause",
         .switchDevice: "Switch Device", .nowPlaying: "Now Playing on Phone"
@@ -13,7 +13,7 @@ enum NearoControlAction: String, AppEnum {
 
 @available(macOS 26.0, *)
 struct NativeControlIntent: AppIntent {
-    static let title: LocalizedStringResource = "Control Nearo Device"
+    static let title: LocalizedStringResource = "Control Interlay Device"
     static let supportedModes: IntentModes = .foreground(.immediate)
     // The macOS 26 SDK shipped with the CI toolchain has no execution-target API.
     #if compiler(>=6.4)
@@ -33,11 +33,11 @@ struct NativeControlIntent: AppIntent {
 
     @MainActor private func runAction() throws {
         #if NEARO_CONTROL_EXTENSION
-        throw ControlFailure("Open Nearo to use this control.")
+        throw ControlFailure("Open Interlay to use this control.")
         #else
         func selectedDevice() throws -> DeviceViewModel {
             guard let device = NearoControlSession.model?.primaryDevice else {
-                throw ControlFailure("Connect a paired device in Nearo first.")
+                throw ControlFailure("Connect a paired device in Interlay first.")
             }
             return device
         }
@@ -45,7 +45,7 @@ struct NativeControlIntent: AppIntent {
         case .switchDevice, .nowPlaying:
             if action == .nowPlaying { _ = try selectedDevice() }
             guard NearoControlSession.showPanel?(action == .switchDevice ? .devices : .media) == true else {
-                throw ControlFailure("Nearo’s menu is unavailable. Open Nearo and try again.")
+                throw ControlFailure("Interlay’s menu is unavailable. Open Interlay and try again.")
             }
         case .ring: try selectedDevice().findMyPhone()
         case .clipboard:

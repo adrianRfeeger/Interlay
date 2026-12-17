@@ -18,7 +18,7 @@
 # build), it is quit first: the two share a bundle id and would otherwise
 # fight over the listening port and pairing.
 #
-# Dev builds are named "Nearo Dev" in the app menu and Dock, so they are
+# Dev builds are named "Interlay Dev" in the app menu and Dock, so they are
 # easy to tell apart from the installed release.
 
 set -euo pipefail
@@ -27,8 +27,8 @@ cd "$(dirname "$0")/.."
 ROOT="$PWD"
 source "$ROOT/scripts/sign-app.sh"
 DERIVED="$ROOT/.build"
-APP="$DERIVED/Build/Products/Debug/Nearo.app"
-BINARY="$APP/Contents/MacOS/Nearo"
+APP="$DERIVED/Build/Products/Debug/Interlay.app"
+BINARY="$APP/Contents/MacOS/Interlay"
 
 build_only=false
 watch=false
@@ -45,7 +45,7 @@ while [[ $# -gt 0 && "$1" == --* ]]; do
 done
 
 build() {
-  echo "==> Building Nearo (Debug)"
+  echo "==> Building Interlay (Debug)"
   # Explicit `|| return 1` guards throughout: inside `if build; then`,
   # `set -e` is suspended, so a failed step would otherwise fall through
   # and report success — restarting the watch loop on a stale binary.
@@ -72,14 +72,14 @@ build() {
 # a `-f` pattern would also match any shell whose command line merely
 # mentions it.
 quit_running() {
-  pgrep -x Nearo >/dev/null 2>&1 || return 0
-  echo "==> Quitting running Nearo"
+  pgrep -x Interlay >/dev/null 2>&1 || return 0
+  echo "==> Quitting running Interlay"
   osascript -e 'tell application id "com.anwar.Nearo" to quit' >/dev/null 2>&1 || true
   for i in {1..50}; do
-    pgrep -x Nearo >/dev/null 2>&1 || return 0
+    pgrep -x Interlay >/dev/null 2>&1 || return 0
     sleep 0.1
   done
-  pkill -x Nearo 2>/dev/null || true
+  pkill -x Interlay 2>/dev/null || true
 }
 
 build
@@ -99,14 +99,14 @@ if [[ "$detach" == true ]]; then
 fi
 
 if [[ "$watch" != true ]]; then
-  echo "==> Launching Nearo Dev (Ctrl+C, or closing this terminal, quits it)"
+  echo "==> Launching Interlay Dev (Ctrl+C, or closing this terminal, quits it)"
   # exec replaces the script with the app, so the signals a terminal sends
   # on close (SIGHUP) and Ctrl+C (SIGINT) land on the app itself. The app's
   # stdout/stderr stream into the terminal.
   exec "$BINARY" "$@"
 fi
 
-echo "==> Launching Nearo Dev (save a file to restart; Ctrl+C or quitting the app stops)"
+echo "==> Launching Interlay Dev (save a file to restart; Ctrl+C or quitting the app stops)"
 MARKER="$DERIVED/.watch-stamp"
 touch "$MARKER"
 
@@ -150,7 +150,7 @@ while true; do
     app_pid=0
     quit_running
     launch "$@"
-    echo "==> Restarted Nearo Dev"
+    echo "==> Restarted Interlay Dev"
   else
     echo "==> Build failed — keeping the running app" >&2
   fi

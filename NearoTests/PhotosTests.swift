@@ -6,8 +6,10 @@
 //
 
 import AppKit
+import CryptoKit
 import Foundation
 import Testing
+import Synchronization
 @testable import Nearo
 
 struct PhotosTests {
@@ -111,11 +113,12 @@ struct PhotosTests {
         try "text".write(to: ignoredTextFile, atomically: true, encoding: .utf8)
         try "hidden".write(to: hiddenFile, atomically: true, encoding: .utf8)
 
-        var streamedCount = 0
-        let scanned = await PhotosScanner.shared.scan(mountURL: tempDir) { batch in
-            streamedCount += batch.count
+        let streamedCount = Mutex(0)
+        let scanned = try await PhotosScanner.shared.scan(mountURL: tempDir) { batch in
+            streamedCount.withLock { $0 += batch.count }
         }
 
+        #expect(streamedCount.withLock { $0 } == 3)
         #expect(scanned.count == 3)
         let names = Set(scanned.map(\.name))
         #expect(names.contains("IMG_01.jpg"))
@@ -171,7 +174,56 @@ struct PhotosTests {
         }
 
         // Test RAM cache hit
-        let ramThumb = await PhotoThumbnailService.shared.cachedThumbnail(for: photo)
+        let ramThumb = PhotoThumbnailService.shared.cachedThumbnail(for: photo, deviceId: testDeviceId, maxPixelSize: 160)
         #expect(ramThumb != nil)
+        #expect(PhotoThumbnailService.shared.cachedThumbnail(for: photo, deviceId: "other", maxPixelSize: 160) == nil)
+        #expect(PhotoThumbnailService.shared.cachedThumbnail(for: photo, deviceId: testDeviceId, maxPixelSize: 320) == nil)
+    }
+}
+
+
+extension PhotosTests {
+    @Test func missingMountIsNotAnEmptyGallery() async {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        await #expect(throws: (any Error).self) {
+            _ = try await PhotosScanner.shared.scan(mountURL: missing)
+        }
+    }
+
+    @Test func verifiesP384HostAndRejectsAlteredExchange() throws {
+        let key = P384.Signing.PrivateKey()
+        let message = Data(repeating: 42, count: 32)
+        let signature = try key.signature(for: message).rawRepresentation
+        let algorithm = "ecdsa-sha2-nistp384"
+        var host = SSHWriter(), parts = SSHWriter(), wire = SSHWriter()
+        host.string(algorithm)
+        host.string("nistp384")
+        host.string(key.publicKey.x963Representation)
+        parts.mpint(unsigned: signature.prefix(48))
+        parts.mpint(unsigned: signature.suffix(48))
+        wire.string(algorithm)
+        wire.string(parts.data)
+        _ = try SSHConnection.verifyHostKey(blob: host.data, signature: wire.data, over: message)
+        #expect(throws: SSHError.badHostKeySignature) {
+            _ = try SSHConnection.verifyHostKey(blob: host.data, signature: wire.data, over: Data())
+        }
+    }
+}
+
+extension PhotosTests {
+    @Test func separateStorageVolumesKeepIdenticalPhotoNamesDistinct() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let volumes = ["Internal shared storage", "disk"]
+        for volume in volumes {
+            let dir = base.appendingPathComponent(volume + "/DCIM/Camera")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data([1]).write(to: dir.appendingPathComponent("same.jpg"))
+        }
+        let photos = try await PhotosScanner.shared.scan(mountURL: base, storageFolders: volumes)
+        #expect(Set(photos.map(\.id)).count == 2)
+        await #expect(throws: (any Error).self) {
+            _ = try await PhotosScanner.shared.scan(mountURL: base, storageFolders: [".."])
+        }
     }
 }

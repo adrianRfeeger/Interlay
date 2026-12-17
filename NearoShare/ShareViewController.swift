@@ -129,7 +129,7 @@ private struct DeviceChooser: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Send with Nearo to")
+            Text("Send with Interlay to")
                 .font(.headline)
 
             VStack(spacing: 6) {

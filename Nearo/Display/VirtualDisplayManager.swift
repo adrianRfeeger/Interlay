@@ -269,7 +269,7 @@ public final class VirtualDisplayManager {
                 onIncompatibleReceiver: { [weak owner] in
                     Task { @MainActor [weak owner] in
                         guard owner?.token == token else { return }
-                        owner?.stop(error: "This Android receiver does not support Nearo HEVC. Update it or choose H.264.")
+                        owner?.stop(error: "This Android receiver does not support Interlay HEVC. Update it or choose H.264.")
                     }
                 },
                 onKeyframeNeeded: { [sink = frameSink] in sink.requestKeyframe() },
@@ -307,7 +307,7 @@ public final class VirtualDisplayManager {
             } catch {
                 if !Task.isCancelled, !CGPreflightScreenCaptureAccess() {
                     CGRequestScreenCaptureAccess()
-                    throw DisplayError("Allow Nearo in System Settings → Privacy & Security → Screen & System Audio Recording, then try again.")
+                    throw DisplayError("Allow Interlay in System Settings → Privacy & Security → Screen & System Audio Recording, then try again.")
                 }
                 throw error
             }
@@ -326,11 +326,11 @@ public final class VirtualDisplayManager {
                 let launch = try await Self.adb(adb, ["-s", serial, "shell", "am", "start",
                     "-n", "com.anwar.nearo.display/.MainActivity", "--es", "host", "127.0.0.1",
                     "--ei", "port", "\(port)", "--es", "fingerprint", fingerprint, "--es", "token", token])
-                if launch.contains("Error") { throw DisplayError("Install the Nearo Display receiver on \(target.name).") }
+                if launch.contains("Error") { throw DisplayError("Install the Interlay Display receiver on \(target.name).") }
             case .paired(let id, _):
                 guard let connection = Self.pairedConnection(id),
                       let address = Self.localIPv4Address(for: connection.host) else {
-                    throw DisplayError("Connect this Android device to Nearo on the local network.")
+                    throw DisplayError("Connect this Android device to Interlay on the local network.")
                 }
                 sendOffer(connection, address: address, token: token)
             }

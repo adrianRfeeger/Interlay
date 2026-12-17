@@ -300,6 +300,17 @@ final class PhoneFilesController {
         if !quitting, let router = routers[deviceId] { await router.close() }
     }
 
+    /// Ask the transport first so the UI can show the original error instead of NFS EIO.
+    func storageFolders(for deviceId: String, refreshPhotos: Bool = false) async throws -> [String] {
+        guard let mount = mounts[deviceId], let router = routers[deviceId] else {
+            throw PhoneFileError.notConnected("The drive is not mounted.")
+        }
+        let folders = try await router.run { try await $0.storageFolders() }
+        if refreshPhotos { await mount.invalidatePhotoListings() }
+        guard mounts[deviceId] === mount else { throw PhoneFileError.notConnected("The drive changed. Refresh to retry.") }
+        return folders
+    }
+
     func mountedURL(for deviceId: String) -> URL? {
         mounts[deviceId]?.mountPoint
     }

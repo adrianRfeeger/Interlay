@@ -8,6 +8,7 @@
 //
 
 import AppKit
+import CryptoKit
 import Foundation
 import ImageIO
 
@@ -35,74 +36,59 @@ nonisolated public final class PhotoThumbnailService: @unchecked Sendable {
         return dir
     }
 
-    private func diskCacheURL(for photo: PhonePhoto, deviceId: String) -> URL {
-        let safeKey = "\(photo.id)_\(Int(photo.modifiedDate.timeIntervalSince1970))"
-            .unicodeScalars
-            .map { CharacterSet.alphanumerics.contains($0) ? String($0) : "_" }
-            .joined()
-        return cacheDirectory(for: deviceId).appendingPathComponent("\(safeKey).jpg")
+    // Relative paths repeat across devices. Include the revision and requested size
+    // in the same identity for memory, disk and in-flight requests.
+    func key(for photo: PhonePhoto, deviceId: String, maxPixelSize: CGFloat = 320) -> String {
+        let fields = [deviceId, photo.id, String(photo.modifiedDate.timeIntervalSince1970),
+                      String(photo.fileSize), String(Double(maxPixelSize))]
+        let digest = SHA256.hash(data: Data(fields.joined(separator: "\0").utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Completely synchronous, non-blocking check in RAM cache.
-    public func cachedThumbnail(for photoId: String) -> NSImage? {
-        memoryCache.object(forKey: photoId as NSString)
-    }
-
-    public func cachedThumbnail(for photo: PhonePhoto) -> NSImage? {
-        cachedThumbnail(for: photo.id)
-    }
-
-    public func setMemoryCache(_ image: NSImage, for photoId: String) {
-        memoryCache.setObject(image, forKey: photoId as NSString)
+    public func cachedThumbnail(for photo: PhonePhoto, deviceId: String, maxPixelSize: CGFloat = 320) -> NSImage? {
+        memoryCache.object(forKey: key(for: photo, deviceId: deviceId, maxPixelSize: maxPixelSize) as NSString)
     }
 
     /// Retrieve or generate a downsampled thumbnail.
     /// Fast-path returns from RAM; background tasks load from disk or generate from phone NFS.
     public func thumbnail(for photo: PhonePhoto, deviceId: String, maxPixelSize: CGFloat = 320) async -> NSImage? {
-        let cacheKey = photo.id as NSString
+        let id = key(for: photo, deviceId: deviceId, maxPixelSize: maxPixelSize)
+        let cacheKey = id as NSString
         if let cached = memoryCache.object(forKey: cacheKey) {
             return cached
         }
 
-        let diskFile = diskCacheURL(for: photo, deviceId: deviceId)
+        let diskFile = cacheDirectory(for: deviceId).appendingPathComponent(id + ".jpg")
 
         // Deduplicate in-flight requests
-        lock.lock()
-        if let running = inFlight[photo.id] {
-            lock.unlock()
-            return await running.value
-        }
+        let (task, owner) = lock.withLock { () -> (Task<NSImage?, Never>, Bool) in
+            if let running = inFlight[id] { return (running, false) }
+            let task = Task.detached(priority: .userInitiated) { () -> NSImage? in
+                // Step 1: Check disk cache and decompress immediately on background thread
+                if FileManager.default.fileExists(atPath: diskFile.path),
+                   let source = CGImageSourceCreateWithURL(diskFile as CFURL, nil),
+                   let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) {
+                    let diskImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                    return diskImage
+                }
 
-        let task = Task.detached(priority: .userInitiated) { () -> NSImage? in
-            // Step 1: Check disk cache and decompress immediately on background thread
-            if FileManager.default.fileExists(atPath: diskFile.path),
-               let source = CGImageSourceCreateWithURL(diskFile as CFURL, nil),
-               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) {
-                let diskImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-                PhotoThumbnailService.shared.setMemoryCache(diskImage, for: photo.id)
-                return diskImage
-            }
-
-            guard !Task.isCancelled else { return nil }
-
-            // Step 2: Generate thumbnail across NFS using bounded concurrency limiter
-            return await Self.nfsLimiter.withPermit {
                 guard !Task.isCancelled else { return nil }
-                return Self.generateThumbnail(from: photo.url, diskFile: diskFile, maxPixelSize: maxPixelSize)
-            }
-        }
 
-        inFlight[photo.id] = task
-        lock.unlock()
+                // Step 2: Generate thumbnail across NFS using bounded concurrency limiter
+                return await Self.nfsLimiter.withPermit {
+                    guard !Task.isCancelled else { return nil }
+                    return Self.generateThumbnail(from: photo.url, diskFile: diskFile, maxPixelSize: maxPixelSize)
+                }
+            }
+
+            inFlight[id] = task
+            return (task, true)
+        }
 
         let image = await task.value
-
-        lock.lock()
-        inFlight[photo.id] = nil
-        lock.unlock()
-
-        if let image {
-            memoryCache.setObject(image, forKey: cacheKey)
+        if owner {
+            if let image { memoryCache.setObject(image, forKey: cacheKey) }
+            lock.withLock { inFlight[id] = nil }
         }
         return image
     }

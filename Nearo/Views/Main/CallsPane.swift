@@ -14,16 +14,16 @@ struct CallsPane: View {
     }
 
     var body: some View {
-        GlassPage("Calls", subtitle: device.isSyncingCalls ? "Reading call history over Bluetooth…" :
+        GlassPage("Calls", subtitle: device.isSyncingCalls ? "Syncing recent calls…" :
                       device.callSyncMessage ?? "Recent calls on \(device.name)") {
-            Button { device.onSyncCalls?(false) } label: { WorkspaceLabel("Sync calls", .refresh) }
+            Button { device.onSyncCalls?(false) } label: { WorkspaceLabel(device.directCallHistory ? "Sync calls" : "Sync via Bluetooth", .refresh) }
                 .glassButton().disabled(device.onSyncCalls == nil || device.isSyncingCalls)
         } content: {
             if device.calls.isEmpty {
                 ContentUnavailableView {
                     WorkspaceLabel("No calls yet", .call)
                 } description: {
-                    Text("Allow contact and call history sharing for this Mac in your phone’s Bluetooth settings. KDE Connect also reports new calls while connected.")
+                    Text("Live call alerts work independently of history sharing.")
                 }
                 .frame(maxWidth: .infinity).workspaceCard()
             } else if filtered.isEmpty {

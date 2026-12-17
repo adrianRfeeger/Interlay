@@ -26,13 +26,13 @@ MIN_MACOS=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Rel
   | awk -F' = ' '/ MACOSX_DEPLOYMENT_TARGET = / { print $2 }')
 [[ -n "$VERSION" ]] || { echo "Could not read MARKETING_VERSION" >&2; exit 1; }
 
-dmg_prefix=Nearo
+dmg_prefix=Interlay
 build_settings=()
 if [[ ${1:-} == --beta ]]; then
   [[ $# == 2 && $2 == <1-> ]] || { echo "Usage: scripts/release.sh --beta BUILD_NUMBER" >&2; exit 2; }
   build_settings=("CURRENT_PROJECT_VERSION=$2")
   VERSION="$VERSION-beta.$2"
-  dmg_prefix="Nearo-$VERSION"
+  dmg_prefix="Interlay-$VERSION"
 fi
 
 # Only local previews and beta packages may use an ad-hoc signature.
@@ -47,7 +47,7 @@ if [[ -n ${NEARO_SIGNING_KEYCHAIN:-} ]]; then
 fi
 
 mkdir -p "$DIST"
-echo "Nearo $VERSION (macOS $MIN_MACOS+)"
+echo "Interlay $VERSION (macOS $MIN_MACOS+)"
 
 # A freshly created image can stay busy briefly on hosted macOS runners.
 run_hdiutil() {
@@ -73,7 +73,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
     DEPLOYMENT_POSTPROCESSING=YES ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO \
     "${build_settings[@]}" build -quiet
 
-  app="$derived/Build/Products/Release/Nearo.app"
+  app="$derived/Build/Products/Release/Interlay.app"
   helper="$app/Contents/Helpers/nearo"
   [[ -x "$helper" ]] && lipo "$helper" -verify_arch "$arch" || { print -u2 "Missing $arch status helper"; exit 1; }
 
@@ -91,19 +91,19 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
   sign_nearo_app "$app" "$ROOT" "${sign_args[@]}"
 
   # The updater downloads the zip; people download the disk image.
-  zip="$DIST/Nearo-$VERSION-$label.zip"
+  zip="$DIST/Interlay-$VERSION-$label.zip"
   rm -f "$zip"
   ditto -c -k --keepParent "$app" "$zip"
 
   staging="$BUILD/dmg-$arch"
   mkdir -p "$staging"
-  ditto "$app" "$staging/Nearo.app"
+  ditto "$app" "$staging/Interlay.app"
   ln -s /Applications "$staging/Applications"
 
   dmg="$DIST/$dmg_prefix-$label.dmg"
   rm -f "$dmg"
   echo "Creating $(basename "$dmg")"
-  run_hdiutil create -ov -volname "Nearo $VERSION" -srcfolder "$staging" \
+  run_hdiutil create -ov -volname "Interlay $VERSION" -srcfolder "$staging" \
     -format UDZO -imagekey zlib-level=9 "$dmg"
   run_hdiutil verify "$dmg"
   echo "    $(basename "$dmg")  $(du -h "$dmg" | cut -f1 | xargs)"
@@ -111,7 +111,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
 done
 
 echo "\n==> SHA-256"
-assets=("$dmg_prefix-AppleSilicon.dmg" "$dmg_prefix-Intel.dmg" Nearo-$VERSION-AppleSilicon.zip Nearo-$VERSION-Intel.zip)
+assets=("$dmg_prefix-AppleSilicon.dmg" "$dmg_prefix-Intel.dmg" Interlay-$VERSION-AppleSilicon.zip Interlay-$VERSION-Intel.zip)
 (cd "$DIST" && shasum -a 256 $assets | tee "SHA256SUMS-$VERSION.txt")
 
 if [[ "${1:-}" == "--publish" ]]; then
@@ -124,16 +124,16 @@ if [[ "${1:-}" == "--publish" ]]; then
     print -- "\n<!-- nearo:install -->\n\n---\n"
     print -- "### ⬇️ Install\n"
     print -- "**Download the disk image for your Mac:**"
-    print -- "- Apple Silicon (M1/M2/M3/M4): \`Nearo-AppleSilicon.dmg\`"
-    print -- "- Intel: \`Nearo-Intel.dmg\`\n"
-    print -- "Not sure which you have? Apple menu → **About This Mac** → **Chip** (Apple Silicon) or **Processor** (Intel). Nearo requires macOS 15 Sequoia or later.\n"
-    print -- "Drag Nearo into Applications. For later updates, choose Check for Updates in Nearo."
+    print -- "- Apple Silicon (M1/M2/M3/M4): \`Interlay-AppleSilicon.dmg\`"
+    print -- "- Intel: \`Interlay-Intel.dmg\`\n"
+    print -- "Not sure which you have? Apple menu → **About This Mac** → **Chip** (Apple Silicon) or **Processor** (Intel). Interlay requires macOS 15 Sequoia or later.\n"
+    print -- "Drag Interlay into Applications. For later updates, choose Check for Updates in Interlay."
     print -- "Checksums are in \`SHA256SUMS-$VERSION.txt\`."
   } > "$body"
 
   scripts/update-manifest.sh "v$VERSION" "$notes" "$DIST"
   echo "\n==> Publishing v$VERSION"
-  gh release create "v$VERSION" --repo anwarulislam/nearo --verify-tag \
+  gh release create "v$VERSION" --repo adrianRfeeger/Interlay --verify-tag \
     "${assets[@]/#/$DIST/}" "$DIST/latest.json" "$DIST/SHA256SUMS-$VERSION.txt" \
-    --title "Nearo $VERSION" --notes-file "$body"
+    --title "Interlay $VERSION" --notes-file "$body"
 fi

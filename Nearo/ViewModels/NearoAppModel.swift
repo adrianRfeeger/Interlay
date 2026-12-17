@@ -155,6 +155,7 @@ public final class NearoAppModel {
         if vm.deviceType != type { vm.deviceType = type }
         if vm.status != status {
             vm.callSyncMessage = nil
+            vm.nextCallSync = .distantPast
             vm.status = status
             vm.isAwaitingPairing = false
         }
@@ -181,6 +182,7 @@ public final class NearoAppModel {
                 type: conn.peerDeviceInfo?.deviceType ?? paired?.deviceType ?? .phone,
                 status: .connected
             )
+            vm.directCallHistory = conn.peerDeviceInfo?.incomingCapabilities.contains(TelephonyPlugin.historyRequest) == true
             wireConnectedActions(to: vm, connection: conn)
             if vm.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: deviceId) {
                 vm.photos = cached
@@ -271,21 +273,35 @@ public final class NearoAppModel {
 
     private func syncCalls(for device: DeviceViewModel, automatic: Bool) {
         let service = NearoService.shared
-        guard device.status != .available, !device.isSyncingCalls, !automatic || device.callSyncMessage == nil,
+        guard device.status != .available, !device.isSyncingCalls, !automatic || device.nextCallSync <= .now,
               let pairing = service.trustStore.pairedDevice(for: device.id) else { return }
         func stillPaired() -> Bool {
             let current = service.trustStore.pairedDevice(for: device.id)
             return device.status != .available && current?.pairedDate == pairing.pairedDate &&
                 current?.certificateFingerprint == pairing.certificateFingerprint
         }
+        let connection = service.connection(for: device.id)
+        let direct = device.directCallHistory
+        if direct && connection == nil {
+            device.callSyncMessage = TelephonyPlugin.SyncFailure.offline.localizedDescription
+            return
+        }
+        if automatic && !direct { return }
+        device.nextCallSync = .now.addingTimeInterval(30)
         device.isSyncingCalls = true
         device.callSyncMessage = nil
         Task {
             defer { device.isSyncingCalls = false }
             do {
+                if direct, let connection {
+                    let calls = try await service.telephonyPlugin.fetchHistory(connection, deviceId: device.id)
+                    guard stillPaired(), service.connection(for: device.id) === connection else { return }
+                    service.telephonyPlugin.history.mergePhoneHistory(calls, for: device.id)
+                    device.callSyncMessage = "Synced recent calls through Interlay."
+                    return
+                }
                 guard await BluetoothService.shared.requestAccessForFeature() else { throw PhoneHistoryError.permission }
                 guard stillPaired() else { return }
-                let connection = service.connection(for: device.id)
                 let address = connection?.pairState == .paired ? connection?.bluetoothAddress : nil
                 let source = try BluetoothCallHistory(name: pairing.deviceName, address: address,
                                                       timeZone: device.handset.clock?.zone ?? .current)
@@ -507,18 +523,25 @@ public final class NearoAppModel {
 
         // Even looking up the mount can wait on NFS while a handset sleeps.
         guard !device.isLoadingPhotos else { return }
+        let drives = PhoneFilesController.shared
+        guard let mount = drives.mountedURL(for: device.id) else {
+            device.photoError = drives.mountError[device.id] ?? "Open Files and mount this device’s drive, then refresh Photos."
+            return
+        }
         device.isLoadingPhotos = true
-        let name = device.name
-        Task.detached(priority: .utility) {
-            guard let mountURL = PhotosScanner.shared.mountURL(for: device.id, deviceName: name) else {
-                await MainActor.run { device.isLoadingPhotos = false }
-                return
-            }
-            let scanned = await PhotosScanner.shared.scan(mountURL: mountURL)
-            PhotosScanner.shared.saveCachedPhotos(scanned, for: device.id)
-            await MainActor.run {
+        device.photoError = nil
+        Task {
+            defer { device.isLoadingPhotos = false }
+            do {
+                let folders = try await drives.storageFolders(for: device.id, refreshPhotos: forceRescan)
+                let scanned = try await PhotosScanner.shared.scan(mountURL: mount, storageFolders: folders)
+                guard drives.mountedURL(for: device.id) == mount, device.status == .connected else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                PhotosScanner.shared.saveCachedPhotos(scanned, for: device.id)
                 device.photos = scanned
-                device.isLoadingPhotos = false
+            } catch {
+                device.photoError = "Couldn’t read this device’s drive. Check file sharing on Android and refresh Photos. " + error.localizedDescription
             }
         }
     }

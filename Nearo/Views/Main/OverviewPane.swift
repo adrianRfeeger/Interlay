@@ -411,7 +411,7 @@ private struct RemoteInputRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Use your phone as a trackpad")
                             .fontWeight(.semibold)
-                        Text("Nearo needs Accessibility access to move the pointer and type for your phone.")
+                        Text("Interlay needs Accessibility access to move the pointer and type for your phone.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }

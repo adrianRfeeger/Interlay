@@ -18,8 +18,8 @@ final class StatusMenuController: NSObject {
         super.init()
         item.button?.target = self
         item.button?.action = #selector(toggle)
-        item.button?.toolTip = "Nearo"
-        item.button?.setAccessibilityLabel("Nearo")
+        item.button?.toolTip = "Interlay"
+        item.button?.setAccessibilityLabel("Interlay")
         updateIcon()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(dismiss),
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
@@ -29,7 +29,7 @@ final class StatusMenuController: NSObject {
         let name = withObservationTracking { model.statusMenuBarSystemImageName } onChange: { [weak self] in
             Task { @MainActor in self?.updateIcon() }
         }
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Nearo")
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Interlay")
         image?.isTemplate = true
         item.button?.image = image
     }
@@ -55,7 +55,7 @@ final class StatusMenuController: NSObject {
         panel.hasShadow = false
         panel.level = .popUpMenu
         panel.collectionBehavior = [.transient, .moveToActiveSpace, .fullScreenAuxiliary]
-        panel.setAccessibilityLabel("Nearo controls")
+        panel.setAccessibilityLabel("Interlay controls")
         self.panel = panel
         var controls = MenuBarView(appModel: model)
         let navigation = self.navigation

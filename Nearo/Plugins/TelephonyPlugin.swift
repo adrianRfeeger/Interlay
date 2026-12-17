@@ -17,9 +17,68 @@ public final class TelephonyPlugin: NearoPlugin, @unchecked Sendable {
     static let callCategory = "NEARO_CALL_CATEGORY"
     static let muteAction = "NEARO_MUTE_RINGER_ACTION"
 
-    public let supportedPacketTypes = ["kdeconnect.telephony"]
+    public let supportedPacketTypes = ["kdeconnect.telephony", "nearo.calls.history"]
 
     let history = CallHistory()
+
+    static let historyRequest = "nearo.calls.request"
+    private struct Request {
+        let id: String
+        let connection: DeviceConnection
+        let continuation: CheckedContinuation<[CallEntry], Error>
+    }
+    private var pending: [String: Request] = [:]
+
+    enum SyncFailure: LocalizedError {
+        case disabled, permission, invalid, offline, timeout
+        var errorDescription: String? {
+            switch self {
+            case .disabled: "Enable “Share recent calls with Interlay” in Android’s Telephony notifier settings, then sync again."
+            case .permission: "Allow call log access for the Android companion, then sync again."
+            case .invalid: "Android couldn’t provide a readable call history. Try syncing again."
+            case .offline: "Reconnect the Android companion to sync calls."
+            case .timeout: "Android didn’t respond. Check the Telephony plugin and sync again."
+            }
+        }
+    }
+
+    static func decodeHistory(_ packet: NetworkPacket) throws -> [CallEntry] {
+        switch packet.string(for: "error") {
+        case "disabled": throw SyncFailure.disabled
+        case "permission": throw SyncFailure.permission
+        case nil: break
+        default: throw SyncFailure.invalid
+        }
+        struct Row: Decodable {
+            let date: Int64
+            let number: String?
+            let kind: CallEntry.Kind
+        }
+        guard let json = packet.string(for: "calls"), json.utf8.count <= 32768,
+              let rows = try? JSONDecoder().decode([Row].self, from: Data(json.utf8)),
+              rows.count <= 50 else { throw SyncFailure.invalid }
+        return try rows.map {
+            guard $0.date > 0, ($0.number?.count ?? 0) <= 64,
+                  [.incoming, .outgoing, .missed].contains($0.kind) else { throw SyncFailure.invalid }
+            return CallEntry(date: Date(timeIntervalSince1970: Double($0.date) / 1000),
+                             kind: $0.kind, number: $0.number, fromPhone: true)
+        }
+    }
+
+    func fetchHistory(_ connection: DeviceConnection, deviceId: String) async throws -> [CallEntry] {
+        guard connection.pairState == .paired, pending[deviceId] == nil,
+              NearoService.shared.connection(for: deviceId) === connection else { throw SyncFailure.offline }
+        let id = UUID().uuidString
+        return try await withCheckedThrowingContinuation { continuation in
+            pending[deviceId] = Request(id: id, connection: connection, continuation: continuation)
+            connection.send(packet: NetworkPacket(type: Self.historyRequest, body: ["requestId": id]))
+            Task {
+                try? await Task.sleep(for: .seconds(12))
+                guard pending[deviceId]?.id == id else { return }
+                pending.removeValue(forKey: deviceId)?.continuation.resume(throwing: SyncFailure.timeout)
+            }
+        }
+    }
 
     public init() {}
 
@@ -28,10 +87,22 @@ public final class TelephonyPlugin: NearoPlugin, @unchecked Sendable {
     }
 
     public func onDisconnected(connection: DeviceConnection) {
+        if let id = connection.peerDeviceInfo?.deviceId, pending[id]?.connection === connection {
+            pending.removeValue(forKey: id)?.continuation.resume(throwing: SyncFailure.offline)
+        }
         if let id = connection.peerDeviceInfo?.deviceId { history.disconnect(id) }
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
+        if packet.type == "nearo.calls.history" {
+            guard let id = connection.peerDeviceInfo?.deviceId, connection.pairState == .paired,
+                  NearoService.shared.connection(for: id) === connection,
+                  let request = pending[id], request.connection === connection,
+                  request.id == packet.string(for: "requestId") else { return }
+            pending[id] = nil
+            request.continuation.resume(with: Result { try Self.decodeHistory(packet) })
+            return
+        }
         guard packet.type == "kdeconnect.telephony",
               let deviceId = connection.peerDeviceInfo?.deviceId else { return }
 

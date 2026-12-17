@@ -139,12 +139,12 @@ public final class DeviceIdentity: @unchecked Sendable {
         }
 
         guard let identity else {
-            fatalError("Nearo could not create a TLS identity. Check that /usr/bin/openssl exists and ~/Library/Application Support/Nearo is writable.")
+            fatalError("Interlay could not create a TLS identity. Check that /usr/bin/openssl exists and ~/Library/Application Support/Nearo is writable.")
         }
 
         var certRef: SecCertificate?
         guard SecIdentityCopyCertificate(identity, &certRef) == errSecSuccess, let certRef else {
-            fatalError("Nearo identity has no certificate")
+            fatalError("Interlay identity has no certificate")
         }
 
         let fingerprint = SocketTLS.fingerprint(of: certRef).uppercased()
@@ -156,7 +156,7 @@ public final class DeviceIdentity: @unchecked Sendable {
         // Preserve it on migration, then bind it to this identity across preference resets.
         let stableID = [saved?.fingerprint == fingerprint ? saved?.id : nil, id, commonName as String?]
             .compactMap { $0 }.first { !$0.isEmpty }
-        guard let stableID else { fatalError("Nearo's TLS certificate has no device identifier") }
+        guard let stableID else { fatalError("Interlay's TLS certificate has no device identifier") }
         let record = StoredID(fingerprint: fingerprint, id: stableID)
         if saved != record {
             do { try JSONEncoder().encode(record).write(to: idFile, options: .atomic) }

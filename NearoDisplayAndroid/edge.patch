@@ -12,7 +12,7 @@ index 6b5335f..017e9d8 100644
                  or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
          PixelFormat.TRANSLUCENT
 @@ -112,7 +112,20 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
- 
+
      override fun onConfigurationChanged(newConfig: Configuration) {
          super.onConfigurationChanged(newConfig)
 +        val oldWidth = screenWidth
@@ -30,12 +30,12 @@ index 6b5335f..017e9d8 100644
 +            }
 +        }
      }
- 
+
      private fun updateScreenBounds() {
 @@ -169,6 +182,17 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
          return true
      }
- 
+
 +    fun enterFromEdge(left: Boolean, fraction: Double) {
 +        val inset = maxOf(cursorHalfWidth + 1, (32 * resources.displayMetrics.density).toInt())
 +            .coerceAtMost(screenWidth / 2)
@@ -51,13 +51,13 @@ index 6b5335f..017e9d8 100644
          return move(x2 - x, y2 - y)
      }
 @@ -184,7 +208,7 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
- 
+
      @RequiresApi(api = Build.VERSION_CODES.N)
      fun click(x: Int, y: Int): Boolean {
 -        return dispatchGesture(createClick(x, y, 1 /*ms*/), null, null)
 +        return dispatchGesture(createClick(x, y, 50 /*ms*/), null, null)
      }
- 
+
      @RequiresApi(api = Build.VERSION_CODES.N)
 @@ -315,3 +339,22 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
          }
@@ -87,7 +87,7 @@ index 9a9e83f..fea81a7 100644
 --- a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
 +++ b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
 @@ -7,6 +7,9 @@ package org.kde.kdeconnect.plugins.mousereceiver
- 
+
  import android.accessibilityservice.AccessibilityService
  import android.os.Build
 +import android.os.SystemClock
@@ -99,7 +99,7 @@ index 9a9e83f..fea81a7 100644
 @@ -37,11 +40,73 @@ class MouseReceiverPlugin : Plugin() {
              .setReloadPluginsOnResult(true)
              .create()
- 
+
 +    private var edgeSession: String? = null
 +    private var fromLeft = false
 +    private var entry: EdgeEntry? = null
@@ -147,7 +147,7 @@ index 9a9e83f..fea81a7 100644
          if (getMousePadPacketType(np) != MousePadPacketType.Mouse) {
              return false // This packet will be handled by the remotekeyboard instead, silently ignore
          }
- 
+
 +        val session = np.getString("nearoEdgeSession")
 +        if (session.isNotEmpty()) {
 +            if (np.has("nearoEnterLeft")) {
@@ -200,12 +200,12 @@ index 9a9e83f..fea81a7 100644
              }
          }
 @@ -134,9 +213,24 @@ class MouseReceiverPlugin : Plugin() {
- 
+
      override val supportedPacketTypes: Array<String> = arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST)
- 
+
 -    override val outgoingPacketTypes: Array<String> = emptyArray()
 +    override val outgoingPacketTypes: Array<String> = arrayOf(EDGE_RETURN)
- 
+
      companion object {
 +        private const val EDGE_RETURN = "nearo.pointer.return"
          private const val PACKET_TYPE_MOUSEPAD_REQUEST = "kdeconnect.mousepad.request"

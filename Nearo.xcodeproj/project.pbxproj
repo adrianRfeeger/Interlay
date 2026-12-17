@@ -118,7 +118,7 @@
 
 /* Begin PBXFileReference section */
 		3800AD01308A000000A0B001 /* MediaRemoteAdapter.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = MediaRemoteAdapter.framework; sourceTree = "<group>"; };
-		380DA5A6306B8D3000598FE4 /* Nearo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nearo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		380DA5A6306B8D3000598FE4 /* Interlay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Interlay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		380DA5B3306B8D3200598FE4 /* NearoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NearoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		380DA5BD306B8D3200598FE4 /* NearoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NearoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		38226D8E307CF7BE00449642 /* NearoShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NearoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -306,7 +306,7 @@
 		380DA5A7306B8D3000598FE4 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				380DA5A6306B8D3000598FE4 /* Nearo.app */,
+				380DA5A6306B8D3000598FE4 /* Interlay.app */,
 				380DA5B3306B8D3200598FE4 /* NearoTests.xctest */,
 				380DA5BD306B8D3200598FE4 /* NearoUITests.xctest */,
 				38226D8E307CF7BE00449642 /* NearoShare.appex */,
@@ -354,7 +354,7 @@
 			);
 			name = Nearo;
 			productName = Nearo;
-			productReference = 380DA5A6306B8D3000598FE4 /* Nearo.app */;
+			productReference = 380DA5A6306B8D3000598FE4 /* Interlay.app */;
 			productType = "com.apple.product-type.application";
 		};
 		380DA5B2306B8D3200598FE4 /* NearoTests */ = {
@@ -789,7 +789,7 @@
 				INFOPLIST_FILE = Nearo/Info.plist;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Nearo discovers and connects with your Android devices over your local network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Interlay discovers and connects with your Android devices over your local network.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -805,9 +805,10 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.3.1;
-				NEARO_APP_NAME = "Nearo Dev";
+				NEARO_APP_NAME = Interlay;
 				PRODUCT_BUNDLE_IDENTIFIER = com.anwar.Nearo;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Nearo;
+				PRODUCT_NAME = Interlay;
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -837,7 +838,7 @@
 				INFOPLIST_FILE = Nearo/Info.plist;
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Nearo discovers and connects with your Android devices over your local network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Interlay discovers and connects with your Android devices over your local network.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -853,9 +854,10 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.3.1;
-				NEARO_APP_NAME = Nearo;
+				NEARO_APP_NAME = Interlay;
 				PRODUCT_BUNDLE_IDENTIFIER = com.anwar.Nearo;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Nearo;
+				PRODUCT_NAME = Interlay;
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -890,7 +892,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2,7";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nearo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nearo";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Interlay.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Interlay";
 				XROS_DEPLOYMENT_TARGET = 27.0;
 			};
 			name = Debug;
@@ -915,7 +917,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2,7";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nearo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nearo";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Interlay.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Interlay";
 				XROS_DEPLOYMENT_TARGET = 27.0;
 			};
 			name = Release;
@@ -979,7 +981,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = NearoShare/NearoShare.entitlements;
 				INFOPLIST_FILE = NearoShare/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_CFBundleDisplayName = Interlay;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1012,7 +1014,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = NearoControls/NearoControls.entitlements;
 				INFOPLIST_FILE = NearoControls/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_CFBundleDisplayName = Interlay;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1044,7 +1046,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = NearoWidgets/NearoWidgets.entitlements;
 				INFOPLIST_FILE = NearoWidgets/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_CFBundleDisplayName = Interlay;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1076,7 +1078,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = NearoShare/NearoShare.entitlements;
 				INFOPLIST_FILE = NearoShare/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_CFBundleDisplayName = Interlay;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1109,7 +1111,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = NearoControls/NearoControls.entitlements;
 				INFOPLIST_FILE = NearoControls/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_CFBundleDisplayName = Interlay;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1141,7 +1143,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_ENTITLEMENTS = NearoWidgets/NearoWidgets.entitlements;
 				INFOPLIST_FILE = NearoWidgets/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_CFBundleDisplayName = Interlay;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1201,7 +1203,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearoFinder/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_CFBundleDisplayName = Interlay;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1231,7 +1233,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearoFinder/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_CFBundleDisplayName = Interlay;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

@@ -104,7 +104,7 @@ struct NotificationPermissionBanner: View {
         HStack(spacing: 10) {
             Image(systemName: "bell.slash.fill")
                 .foregroundStyle(.orange)
-            Text("Notifications are turned off for Nearo, so phone alerts and replies won't appear on this Mac.")
+            Text("Notifications are turned off for Interlay, so phone alerts and replies won't appear on this Mac.")
                 .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Turn On…", action: openSettings)
@@ -268,7 +268,7 @@ struct OnboardingView: View {
                 WorkspaceBrand(size: 72)
                 Text("Connect Your Android Phone")
                     .font(.largeTitle.bold())
-                Text("Nearo works with the free KDE Connect app.")
+                Text("Interlay works with the free KDE Connect app.")
                     .font(.title3)
                     .foregroundStyle(.secondary)
             }
@@ -297,7 +297,7 @@ struct OnboardingView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Nearo")
+        .navigationTitle("Interlay")
     }
 
     private func step(_ number: Int, _ title: String, @ViewBuilder detail: () -> some View) -> some View {

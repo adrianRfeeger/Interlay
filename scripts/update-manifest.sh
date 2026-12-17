@@ -12,7 +12,7 @@ directory="$3"
 version="${tag#v}"
 
 archive() {
-  local name="Nearo-$version-$1.zip"
+  local name="Interlay-$version-$1.zip"
   local size digest
   size=$(wc -c < "$directory/$name")
   digest=$(shasum -a 256 "$directory/$name")

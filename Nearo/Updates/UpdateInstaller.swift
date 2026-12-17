@@ -26,13 +26,13 @@ nonisolated enum UpdateFailure: LocalizedError, Equatable {
         switch self {
         case .download(let reason): "The download failed: \(reason)"
         case .checksumMismatch: "The download was damaged. Try again."
-        case .extractFailed, .noAppInArchive: "The download didn't contain a usable copy of Nearo."
+        case .extractFailed, .noAppInArchive: "The download didn't contain a usable copy of Interlay."
         case .quarantined: "macOS kept the download quarantined, so it wasn't installed."
-        case .wrongApp: "The download isn't Nearo."
-        case .versionMismatch(let expected, let found): "Expected Nearo \(expected) but the download is \(found)."
-        case .untrustedSignature: "The download isn't signed by Nearo's developer, so it wasn't installed."
-        case .notWritable: "Nearo can't replace itself in its current folder. Download the update and install it by hand."
-        case .replaceFailed(let reason): "Nearo couldn't be replaced: \(reason)"
+        case .wrongApp: "The download isn't Interlay."
+        case .versionMismatch(let expected, let found): "Expected Interlay \(expected) but the download is \(found)."
+        case .untrustedSignature: "The download isn't signed by Interlay's developer, so it wasn't installed."
+        case .notWritable: "Interlay can't replace itself in its current folder. Download the update and install it by hand."
+        case .replaceFailed(let reason): "Interlay couldn't be replaced: \(reason)"
         }
     }
 }
@@ -102,7 +102,7 @@ nonisolated struct UpdateInstaller: Sendable {
         } catch {
             throw UpdateFailure.replaceFailed(error.localizedDescription)
         }
-        NearoLog("[Updater] Installed Nearo \(release.version)")
+        NearoLog("[Updater] Installed Interlay \(release.version)")
     }
 
     /// Streams the zip to disk and returns its SHA-256.
@@ -122,7 +122,7 @@ nonisolated struct UpdateInstaller: Sendable {
             let session = URLSession(configuration: configuration)
             defer { session.invalidateAndCancel() }
             var request = URLRequest(url: release.archiveURL, timeoutInterval: configuration.timeoutIntervalForRequest)
-            request.setValue("Nearo/\(AppVersion.current?.description ?? "1.0")", forHTTPHeaderField: "User-Agent")
+            request.setValue("Interlay/\(AppVersion.current?.description ?? "1.0")", forHTTPHeaderField: "User-Agent")
             do {
                 return try await download(request, with: session, release: release, to: destination, onProgress: onProgress)
             } catch let error as URLError {

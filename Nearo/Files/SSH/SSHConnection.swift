@@ -7,7 +7,7 @@
 //
 //  - key exchange: curve25519-sha256 or ecdh-sha2-nistp256, with strict key
 //    exchange (the Terrapin mitigation) when the server supports it
-//  - host keys: ssh-ed25519, ecdsa-sha2-nistp256, rsa-sha2-256/512
+//  - host keys: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, rsa-sha2-256/512
 //  - encryption: aes128-gcm / aes256-gcm (OpenSSH's GCM, RFC 5647 framing)
 //  - password authentication, one session channel, server-initiated rekeying
 //
@@ -30,7 +30,7 @@ nonisolated enum SSHError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .protocolError(let detail): "SSH protocol error: \(detail)"
-        case .unsupported(let what): "The phone's file server uses \(what), which Nearo doesn't support."
+        case .unsupported(let what): "The phone's file server uses \(what), which Interlay doesn't support."
         case .hostKeyMismatch: "The phone's file server identified itself with a different key than before."
         case .badHostKeySignature: "The phone's file server failed to prove its identity."
         case .authenticationFailed: "The phone's file server refused the login."
@@ -367,7 +367,7 @@ actor SSHConnection {
     // MARK: - Key exchange
 
     private static let kexAlgorithms = ["curve25519-sha256", "curve25519-sha256@libssh.org", "ecdh-sha2-nistp256"]
-    private static let hostKeyAlgorithms = ["ssh-ed25519", "ecdsa-sha2-nistp256", "rsa-sha2-512", "rsa-sha2-256"]
+    private static let hostKeyAlgorithms = ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "rsa-sha2-512", "rsa-sha2-256"]
     private static let ciphers = ["aes128-gcm@openssh.com", "aes256-gcm@openssh.com"]
     private static let macs = ["hmac-sha2-256", "hmac-sha2-512"] // negotiated but unused with GCM
 
@@ -513,7 +513,7 @@ actor SSHConnection {
     }
 
     /// Checks the server signed the exchange hash with the key it presented.
-    private static func verifyHostKey(blob: Data, signature: Data, over hash: Data) throws -> SSHHostKey {
+    static func verifyHostKey(blob: Data, signature: Data, over hash: Data) throws -> SSHHostKey {
         var keyReader = SSHReader(blob)
         let keyType = try keyReader.utf8()
         var signatureReader = SSHReader(signature)
@@ -525,15 +525,24 @@ actor SSHConnection {
         case "ssh-ed25519":
             let key = try Curve25519.Signing.PublicKey(rawRepresentation: try keyReader.string())
             valid = signatureType == "ssh-ed25519" && key.isValidSignature(signatureBytes, for: hash)
-        case "ecdsa-sha2-nistp256":
-            _ = try keyReader.utf8() // curve name
-            let key = try P256.Signing.PublicKey(x963Representation: try keyReader.string())
+        case "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384":
+            let curve = try keyReader.utf8()
+            guard signatureType == keyType, keyType == "ecdsa-sha2-\(curve)" else {
+                throw SSHError.badHostKeySignature
+            }
+            let point = try keyReader.string()
+            let width = curve == "nistp384" ? 48 : 32
             var parts = SSHReader(signatureBytes)
             let r = try parts.mpint(), s = try parts.mpint()
-            guard r.count <= 32, s.count <= 32 else { throw SSHError.badHostKeySignature }
-            let raw = Data(repeating: 0, count: 32 - r.count) + r + Data(repeating: 0, count: 32 - s.count) + s
-            let ecdsa = try P256.Signing.ECDSASignature(rawRepresentation: raw)
-            valid = signatureType == "ecdsa-sha2-nistp256" && key.isValidSignature(ecdsa, for: hash)
+            guard keyReader.isAtEnd, signatureReader.isAtEnd, parts.isAtEnd, r.count <= width, s.count <= width else { throw SSHError.badHostKeySignature }
+            let raw = Data(repeating: 0, count: width - r.count) + r + Data(repeating: 0, count: width - s.count) + s
+            if width == 48 {
+                let key = try P384.Signing.PublicKey(x963Representation: point)
+                valid = try key.isValidSignature(P384.Signing.ECDSASignature(rawRepresentation: raw), for: hash)
+            } else {
+                let key = try P256.Signing.PublicKey(x963Representation: point)
+                valid = try key.isValidSignature(P256.Signing.ECDSASignature(rawRepresentation: raw), for: hash)
+            }
         case "ssh-rsa":
             let exponent = try keyReader.mpint()
             let modulus = try keyReader.mpint()

@@ -109,7 +109,7 @@ final class UpdateController {
             return
         }
 
-        NearoLog("[Updater] Nearo \(release.version) is available (running \(current))")
+        NearoLog("[Updater] Interlay \(release.version) is available (running \(current))")
         availableRelease = release
         if userInitiated {
             state = .available(release)
@@ -126,7 +126,7 @@ final class UpdateController {
         announcedVersion = release.version
 
         let content = UNMutableNotificationContent()
-        content.title = "Nearo \(release.version) is available"
+        content.title = "Interlay \(release.version) is available"
         content.body = "Click to see what's new and install it."
         content.categoryIdentifier = Self.notificationCategory
         UNUserNotificationCenter.current().add(

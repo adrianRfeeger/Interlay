@@ -92,6 +92,7 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         "kdeconnect.connectivity_report",
         // Call and message events.
         "kdeconnect.telephony",
+        "nearo.calls.history",
         // File, text, and URL sharing
         "kdeconnect.share.request",
         "kdeconnect.share.request.update",
@@ -157,6 +158,7 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         "kdeconnect.contacts.request_vcards_by_uid",
         // Silencing the ringer from an incoming-call notification
         "kdeconnect.telephony.request_mute",
+        "nearo.calls.request",
         // Remote commands
         "kdeconnect.runcommand",
         "kdeconnect.runcommand.output"

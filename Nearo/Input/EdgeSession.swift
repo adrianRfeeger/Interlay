@@ -136,7 +136,7 @@ final class EdgeSession: NSObject, NSWindowDelegate {
             } else if NSApp.isActive && panel.isKeyWindow {
                 begin(device)
             } else if now > deadline {
-                error = "Couldn’t focus Nearo. Try Lock input."
+                error = "Couldn’t focus Interlay. Try Lock input."
                 stop()
             }
             return

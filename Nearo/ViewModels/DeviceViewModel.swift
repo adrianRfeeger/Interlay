@@ -53,9 +53,12 @@ public final class DeviceViewModel: Identifiable, Hashable {
     var calls: [CallEntry] = []
     var isSyncingCalls = false
     var callSyncMessage: String?
+    var directCallHistory = false
+    var nextCallSync = Date.distantPast
     var onSyncCalls: ((_ automatic: Bool) -> Void)?
     /// The phone's photos gallery.
     public var photos: [PhonePhoto] = []
+    var photoError: String?
     public var isLoadingPhotos: Bool = false
     public var commands: [RemoteCommand]
     public var notifications: [PhoneNotification]

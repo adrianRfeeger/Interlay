@@ -27,7 +27,7 @@ nonisolated struct AvailableRelease: Sendable, Equatable {
 }
 
 nonisolated enum ReleaseFeed {
-    static let repository = "anwarulislam/nearo"
+    static let repository = "adrianRfeeger/Interlay"
     static let releasesPage = URL(string: "https://github.com/\(repository)/releases/latest")!
 
     /// Release notes end the in-app changelog at this marker; what follows is for
@@ -93,7 +93,7 @@ nonisolated enum ReleaseFeed {
     private static func fetch(_ url: URL, api: Bool = false) async throws -> Data {
         var request = URLRequest(url: url, timeoutInterval: 10)
         if api { request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept") }
-        request.setValue("Nearo/\(AppVersion.current?.description ?? "1.0")", forHTTPHeaderField: "User-Agent")
+        request.setValue("Interlay/\(AppVersion.current?.description ?? "1.0")", forHTTPHeaderField: "User-Agent")
 
         // 1. Try standard request with 5s timeout
         do {
@@ -125,7 +125,7 @@ nonisolated enum ReleaseFeed {
         guard let version = AppVersion(manifest.version),
               manifest.tag == "v\(version.description)",
               let archive = manifest.archives[architectureLabel],
-              archive.name == "Nearo-\(version.description)-\(architectureLabel).zip",
+              archive.name == "Interlay-\(version.description)-\(architectureLabel).zip",
               let url = URL(string: "https://github.com/\(repository)/releases/download/\(manifest.tag)/\(archive.name)"),
               let page = URL(string: "https://github.com/\(repository)/releases/tag/\(manifest.tag)") else { return nil }
         return AvailableRelease(
@@ -143,7 +143,7 @@ nonisolated enum ReleaseFeed {
         guard !release.draft, !release.prerelease,
               let version = AppVersion(release.tag_name) else { return nil }
 
-        let nearoArchive = "Nearo-\(version.description)-\(architectureLabel).zip"
+        let nearoArchive = "Interlay-\(version.description)-\(architectureLabel).zip"
         guard let asset = release.assets.first(where: { $0.name == nearoArchive }) else { return nil }
 
         var sha256: String?

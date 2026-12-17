@@ -12,7 +12,15 @@
 
 import Foundation
 
+extension PhoneFileTransport {
+    func storageFolders() async throws -> [String] {
+        _ = try await list(PhoneFiles.rootPath)
+        return []
+    }
+}
+
 protocol PhoneFileTransport: Actor {
+    func storageFolders() async throws -> [String]
     func list(_ path: String) async throws -> [RemoteFile]
     func info(_ path: String) async throws -> RemoteFile
     /// Writes the file into `fileDescriptor`, from offset 0.
@@ -110,6 +118,16 @@ actor SFTPTransport: PhoneFileTransport {
             openFiles.removeAll()
             return try await operation(try await session())
         }
+    }
+
+    func storageFolders() async throws -> [String] {
+        _ = try await session()
+        guard !volumes.isEmpty else { throw PhoneFileError.rootIsVirtual }
+        if volumes.count == 1 {
+            _ = try await list(PhoneFiles.rootPath)
+            return []
+        }
+        return volumes.map { $0.name }
     }
 
     private func resolve(_ folder: String) async throws -> String {

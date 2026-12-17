@@ -344,6 +344,16 @@ actor PhoneNFSServer {
         return result
     }
 
+    /// Finder can reuse a listing while it refreshes in the background. A gallery
+    /// rescan needs the next read of each photo directory to wait for fresh data.
+    func invalidatePhotoListings() {
+        let media: Set<String> = ["DCIM", "Pictures", "Download"]
+        listings = listings.filter { path, _ in
+            path != PhoneFiles.rootPath && !rootEntries.contains(path)
+                && media.isDisjoint(with: (path as NSString).pathComponents)
+        }
+    }
+
     private func invalidateListing(_ folder: String) {
         listings.removeValue(forKey: folder)
     }

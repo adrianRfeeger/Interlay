@@ -98,7 +98,8 @@ struct WebWorkspace {
         case "Calls" where d.status != .available:
             info["syncMessage"] = d.callSyncMessage ?? ""
             info["syncing"] = d.isSyncingCalls
-            info["needsSync"] = d.onSyncCalls != nil && !d.isSyncingCalls && d.callSyncMessage == nil
+            info["directCalls"] = d.directCallHistory
+            info["needsSync"] = d.directCallHistory && d.onSyncCalls != nil && !d.isSyncingCalls && d.callSyncMessage == nil
             info["calls"] = d.calls.map { call in
                 ["caller": call.caller(in: d.contacts), "number": call.number ?? "", "kind": call.kind.label,
                  "date": call.date.timeIntervalSince1970] as Object
@@ -108,6 +109,7 @@ struct WebWorkspace {
         }
         case "Photos":
             info["loading"] = d.isLoadingPhotos
+            info["photoError"] = d.photoError ?? ""
             info["photos"] = d.photos.map { ["id": $0.id, "name": $0.name, "album": $0.folder, "size": $0.formattedSize,
                                              "modified": $0.modifiedDate.timeIntervalSince1970] as Object }
         case "Notifications": info["notices"] = d.notifications.map(notice)

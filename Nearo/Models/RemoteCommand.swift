@@ -22,7 +22,7 @@ public struct RemoteCommand: Identifiable, Codable, Equatable, Sendable {
         RemoteCommand(
             id: "cmd_say_hello",
             name: "Say Hello",
-            command: "osascript -e 'display notification \"Hello from Nearo!\" with title \"Nearo\"'"
+            command: "osascript -e 'display notification \"Hello from Interlay!\" with title \"Interlay\"'"
         ),
         RemoteCommand(
             id: "cmd_sleep_display",

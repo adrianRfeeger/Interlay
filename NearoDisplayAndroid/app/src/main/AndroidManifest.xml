@@ -6,7 +6,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="Nearo Display"
+        android:label="Interlay Display"
         android:supportsRtl="true"
         android:theme="@style/Theme.Material3.Dark.NoActionBar">
         <activity

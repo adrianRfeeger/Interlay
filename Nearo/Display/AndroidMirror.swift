@@ -109,7 +109,7 @@ final class AndroidMirror {
         shouldRequestControl = controlMode == .automatic
         token = UUID().uuidString
         androidStarted = false
-        status = "Open the Nearo screen-sharing request on Android and approve it."
+        status = "Open the Interlay screen-sharing request on Android and approve it."
         send("start", fields: [
             "codec": (codec ?? profile.codec).rawValue,
             "maxPixels": profile.maxPixels,

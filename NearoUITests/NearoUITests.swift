@@ -254,7 +254,7 @@ final class NearoUITests: XCTestCase {
         choose.click()
         XCTAssertFalse(choose.exists)
         app.typeKey(.escape, modifierFlags: [])
-        app.buttons["Open Pixel 10 in Nearo"].firstMatch.click()
+        app.buttons["Open Pixel 10 in Interlay"].firstMatch.click()
         XCTAssertTrue(app.windows.firstMatch.buttons["Device Settings…"].waitForExistence(timeout: 3))
     }
 

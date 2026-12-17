@@ -127,3 +127,23 @@ struct CallHistoryTests {
         print("Phone shared \(calls.count) call history entries.")
     }
 }
+
+extension CallHistoryTests {
+    @Test func companionHistoryPreservesTimeDirectionAndPrivateNumbers() throws {
+        let json = #"[{"date":1700000000123,"kind":"missed"},{"date":1700000000000,"kind":"outgoing","number":"123"}]"#
+        let calls = try TelephonyPlugin.decodeHistory(NetworkPacket(type: "nearo.calls.history", body: ["calls": json]))
+        #expect(calls.count == 2)
+        #expect(calls.first?.date == Date(timeIntervalSince1970: 1700000000.123))
+        #expect(calls.first?.number == nil)
+        #expect(calls.last?.kind == .outgoing)
+        #expect(calls.last?.fromPhone == true)
+    }
+
+    @Test func companionErrorsCannotEraseHistory() {
+        for body in [["error": "disabled"], ["error": "permission"], ["calls": "invalid"], ["calls": "[{}]"]] {
+            #expect(throws: TelephonyPlugin.SyncFailure.self) {
+                _ = try TelephonyPlugin.decodeHistory(NetworkPacket(type: "nearo.calls.history", body: body))
+            }
+        }
+    }
+}

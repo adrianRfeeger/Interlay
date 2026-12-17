@@ -7,8 +7,8 @@ enum PhoneHistoryError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .permission: "Allow Nearo to use Bluetooth in System Settings › Privacy & Security › Bluetooth, then sync again."
-        case .pairing(let name): "Pair \(name) in macOS Bluetooth settings. Its Bluetooth name must match the phone selected in Nearo."
+        case .permission: "Allow Interlay to use Bluetooth in System Settings › Privacy & Security › Bluetooth, then sync again."
+        case .pairing(let name): "Pair \(name) in macOS Bluetooth settings. Its Bluetooth name must match the phone selected in Interlay."
         case .discovery: "Couldn’t reach the phone over Bluetooth. Bring it nearby, turn on Bluetooth, and sync again."
         case .unsupported: "This phone doesn’t offer Bluetooth phonebook sharing to this Mac."
         case .access: "Allow contact and call history sharing for this Mac in the phone’s Bluetooth settings, then sync again."

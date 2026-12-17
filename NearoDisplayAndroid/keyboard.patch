@@ -19,7 +19,7 @@ index fea81a7..fec3b37 100644
 @@ -40,9 +46,11 @@ class MouseReceiverPlugin : Plugin() {
              .setReloadPluginsOnResult(true)
              .create()
- 
+
 -    private var edgeSession: String? = null
 +    @Volatile private var edgeSession: String? = null
 +    @Volatile private var keyboardSession: String? = null
@@ -27,25 +27,25 @@ index fea81a7..fec3b37 100644
      private var fromLeft = false
 -    private var entry: EdgeEntry? = null
 +    @Volatile private var entry: EdgeEntry? = null
- 
+
      private val power by lazy { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
      private var screen: PowerManager.WakeLock? = null
 @@ -73,17 +81,86 @@ class MouseReceiverPlugin : Plugin() {
      }
- 
+
      private fun endSession() {
 +        keyboardSession = null
          edgeSession = null
          entry = null
          releaseScreen()
      }
- 
+
 +    @Synchronized
      override fun onDestroy() {
          endSession()
          super.onDestroy()
      }
- 
+
 +    // Android 14+ already enables flagInputMethodEditor for this service.
 +    // Never inspect or replace the field value, including for password editors.
 +    @RequiresApi(34)
@@ -138,15 +138,15 @@ index fea81a7..fec3b37 100644
 @@ -211,11 +297,15 @@ class MouseReceiverPlugin : Plugin() {
      override val description: String
          get() = context.getString(R.string.mouse_receiver_plugin_description)
- 
+
 -    override val supportedPacketTypes: Array<String> = arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST)
 +    override val supportedPacketTypes: Array<String> =
 +        if (Build.VERSION.SDK_INT >= 34) arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST, EDGE_KEY)
 +        else arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST)
- 
+
 -    override val outgoingPacketTypes: Array<String> = arrayOf(EDGE_RETURN)
 +    override val outgoingPacketTypes: Array<String> = arrayOf(EDGE_RETURN, EDGE_READY)
- 
+
      companion object {
 +        private const val EDGE_READY = "nearo.pointer.ready"
 +        private const val EDGE_KEY = "nearo.pointer.keyboard"
@@ -200,14 +200,14 @@ index edea09b..3b29341 100644
 +++ b/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
 @@ -2,11 +2,39 @@
  package org.kde.kdeconnect
- 
+
  import org.kde.kdeconnect.plugins.mousereceiver.EdgeEntry
 +import org.kde.kdeconnect.plugins.mousereceiver.edgeKeyAction
 +import org.kde.kdeconnect.plugins.mousereceiver.EdgeDisplayGate
  import org.junit.Assert.assertEquals
  import org.junit.Assert.assertNull
  import org.junit.Test
- 
+
  class EdgeReturnTest {
 +    @Test fun waitForRotationOnlyOnWake() {
 +        val gate = EdgeDisplayGate(true)

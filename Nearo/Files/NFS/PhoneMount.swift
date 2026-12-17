@@ -48,6 +48,10 @@ final class PhoneMount {
         server = PhoneNFSServer(name: self.name, deviceId: deviceId, router: router)
     }
 
+    func invalidatePhotoListings() async {
+        await server.invalidatePhotoListings()
+    }
+
     func mount() async throws {
         let port = try await server.start()
 
@@ -60,7 +64,7 @@ final class PhoneMount {
             "vers=3", "tcp", "port=\(port)", "mountport=\(port)",
             "soft", "intr", "timeo=100", "retrans=5",       // give up after ~50 s, never hang
             "locallocks", "nonegnamecache",
-            "rsize=131072", "wsize=262144", "readahead=1",   // Nearo decides how far to read ahead
+            "rsize=131072", "wsize=262144", "readahead=1",   // Interlay decides how far to read ahead
             "acregmax=10", "acdirmax=10",
         ].joined(separator: ",")
         let result = await Self.run("/sbin/mount_nfs", ["-o", options, "\(serverName):/\(name)", mountPoint.path])
@@ -134,7 +138,7 @@ final class PhoneMount {
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
             .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
         guard others.isEmpty else {
-            NearoLog("[Files] Another Nearo is running; leaving its phone drives alone")
+            NearoLog("[Files] Another Interlay is running; leaving its phone drives alone")
             return
         }
         let directory = mountsDirectory.standardizedFileURL.path

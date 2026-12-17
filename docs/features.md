@@ -24,7 +24,7 @@ Feature inventory for Nearo 1.0.0. The entries below map shipping features to re
 | New message       | Choose a contact or enter a number. Supported dual-SIM devices offer a sending SIM.                      | [View](https://anwar.bd/nearo/screenshots/compose.jpg)            |
 | Contact book      | Find a person, copy their number or start a message. Synced contacts remain available offline.           | [View](https://anwar.bd/nearo/screenshots/contacts.jpg)           |
 | Notifications     | Review phone alerts, dismiss them, reply where supported, and copy verification codes.                   | [View](https://anwar.bd/nearo/screenshots/notifications.jpg)      |
-| Call history      | Review incoming, outgoing and missed calls. Earlier phone history needs Bluetooth phonebook sharing.     | [View](https://anwar.bd/nearo/screenshots/calls.jpg)              |
+| Call history      | Review incoming, outgoing and missed calls. The [patched companion](../NearoDisplayAndroid/README.md#sync-recent-calls-over-wi-fi) supports Wi-Fi history sync. Standard KDE Connect uses Bluetooth.     | [View](https://anwar.bd/nearo/screenshots/calls.jpg)              |
 | Incoming call     | See the caller and silence the phone. Optional call handling pauses Mac media and resumes it afterwards. | [View](https://anwar.bd/nearo/screenshots/call-incoming.jpg)      |
 | Active call       | Keep the elapsed call time visible in a compact floating pill.                                           | [View](https://anwar.bd/nearo/screenshots/call-active.jpg)        |
 | Reply to an alert | Write an inline response to Anwar’s Signal message from the Notifications pane.                          | [View](https://anwar.bd/nearo/screenshots/notification-reply.jpg) |

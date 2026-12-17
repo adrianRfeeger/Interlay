@@ -164,7 +164,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
         restoreTouch()
         if (newOffer == null) {
             stopReceiver()
-            showOptions("Connect the tablet to your Mac by USB, then start the display in Nearo.")
+            showOptions("Connect the tablet to your Mac by USB, then start the display in Interlay.")
         } else if (surface.holder.surface.isValid) {
             connect()
         }
@@ -265,7 +265,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         stopReceiver()
-        showOptions(if (offer == null) "Connect the tablet to your Mac by USB, then start the display in Nearo." else "Display paused.")
+        showOptions(if (offer == null) "Connect the tablet to your Mac by USB, then start the display in Interlay." else "Display paused.")
     }
 
     private fun stopReceiver() {

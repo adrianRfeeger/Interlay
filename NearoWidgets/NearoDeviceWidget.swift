@@ -3,9 +3,9 @@ import SwiftUI
 import WidgetKit
 
 struct WidgetDeviceChoice: AppEntity {
-    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Nearo Device")
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Interlay Device")
     static let defaultQuery = WidgetDeviceQuery()
-    static let current = Self(id: "current", name: "Follow Nearo")
+    static let current = Self(id: "current", name: "Follow Interlay")
     let id: String
     let name: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
@@ -33,7 +33,7 @@ struct WidgetDeviceQuery: EntityQuery {
 }
 
 struct DeviceWidgetSettings: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Nearo Device"
+    static let title: LocalizedStringResource = "Interlay Device"
     @Parameter(title: "Device") var device: WidgetDeviceChoice?
 }
 
@@ -76,7 +76,7 @@ private struct DeviceWidgetView: View {
                 Image(systemName: device?.symbol ?? "iphone")
                     .font(.system(size: 29, weight: .medium)).foregroundStyle(.blue).widgetAccentable()
                 Spacer(minLength: 5)
-                Text(device?.name ?? entry.pinnedName ?? "Nearo").font(.headline).lineLimit(2)
+                Text(device?.name ?? entry.pinnedName ?? "Interlay").font(.headline).lineLimit(2)
                 HStack(spacing: 5) {
                     Circle().fill(connected ? Color.green : .secondary).frame(width: 6, height: 6)
                     Text(connected ? "Connected" : entry.pinnedName == nil && device == nil ? "No device" : "Offline")

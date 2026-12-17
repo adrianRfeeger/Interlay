@@ -124,7 +124,7 @@ async function api(path, options = {}) {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    const error = new Error(body.error || "Nearo couldn’t complete the request.");
+    const error = new Error(body.error || "Interlay couldn’t complete the request.");
     error.status = res.status;
     throw error;
   }
@@ -189,7 +189,7 @@ function sidebar() {
       )
       .join("");
   const nearby = devices.filter((p) => p.status === "Nearby");
-  return `<div class="sidebar-header"><div class="brand"><img src="/nearo-logo.png" width="30" height="30" alt=""><strong>Nearo</strong></div>${ib(
+  return `<div class="sidebar-header"><div class="brand"><img src="/nearo-logo.png" width="30" height="30" alt=""><strong>Interlay</strong></div>${ib(
     "Hide sidebar",
     "sidebar",
     "collapse"
@@ -226,7 +226,7 @@ function toolbar() {
   )}</button><button class="iconbtn expand-sidebar" data-action="collapse" aria-label="Show sidebar">${icon(
     "sidebar"
   )}</button><div class="window-title"><b>${esc(state.page)}</b><small>${d.id && state.page !== "Settings" ? `<span class="device-status" role="img" aria-label="${esc(d.status)}" title="${esc(d.status)}">${dot(d.online)}</span>` : ""}${esc(
-    state.page === "Settings" ? "Nearo" : d.name || "Devices"
+    state.page === "Settings" ? "Interlay" : d.name || "Devices"
   )}</small></div></div>
         <div class="top-actions">${prompt ? search(prompt) : ""}${
           d.id && state.page !== "Settings"
@@ -443,10 +443,10 @@ function calls() {
       call.caller
     )}</b><small>${esc(subtitle)}</small></div><small>${esc(date(call.date))}</small></div>`;
   });
-  const status = info.syncing ? "Reading call history over Bluetooth…" : info.syncMessage || "Recent calls on " + d.name;
-  return head("Calls", status, button("Sync calls", "refresh", "syncCalls", "", "", !d.canSyncCalls || info.syncing)) +
+  const status = info.syncing ? "Syncing recent calls…" : info.syncMessage || "Recent calls on " + d.name;
+  return head("Calls", status, button(info.directCalls ? "Sync calls" : "Sync via Bluetooth", "refresh", "syncCalls", "", "", !d.canSyncCalls || info.syncing)) +
     `<div class="card grouped">${rows.join("") || empty(
-      state.search ? "No matching calls" : "Allow contact and call history sharing for this Mac in your phone’s Bluetooth settings."
+      state.search ? "No matching calls" : "Enable recent call sharing in the patched Android companion. Standard KDE Connect uses Bluetooth for history."
     )}</div>`;
 }
 
@@ -513,7 +513,7 @@ function photos() {
   return (
     head(
       "Photos",
-      "Photos and albums on " + d.name,
+      info.photoError || "Photos and albums on " + d.name,
       button("Refresh", "refresh", "refreshPhotos", "", "", !d.online || info.loading)
     ) +
     `<div class="toolbar"><div class="filters">${albums
@@ -731,7 +731,7 @@ function settings() {
       break;
     case "About":
       body = group(
-        "Nearo",
+        "Interlay",
         pref("Version", esc(s.version)) +
           pref("Author", "Anwarul Islam") +
           toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
@@ -774,7 +774,7 @@ function settings() {
             pref("Listening on", esc(s.port))
         );
   }
-  return `<section class="settings">${head("Settings", "Nearo on this Mac")}<div class="filters settings-tabs">${Object.entries(tabs)
+  return `<section class="settings">${head("Settings", "Interlay on this Mac")}<div class="filters settings-tabs">${Object.entries(tabs)
     .map(
       ([tab, glyph]) =>
         `<button class="filter ${
@@ -863,13 +863,13 @@ function render() {
       handset.setAttribute("aria-label", info.clockDescription + ", " + info.phoneTime);
     }
   }
-  document.title = state.page + " · Nearo";
+  document.title = state.page + " · Interlay";
 }
 function disconnected(message) {
   $("modal").close();
   replace($("sidebar"), "");
   replace($("topbar"), "");
-  replace($("content"), head("Nearo web access", message));
+  replace($("content"), head("Interlay web access", message));
   snapshot = {};
   d = {};
   info = {};
@@ -879,7 +879,7 @@ function disconnected(message) {
 }
 async function refresh() {
   if (!token) {
-    disconnected("Choose “Open Nearo on Web” in the Nearo menu bar to connect this browser.");
+    disconnected("Choose “Open Interlay on Web” in the Interlay menu bar to connect this browser.");
     return;
   }
   const mine = ++revision;
@@ -917,8 +917,8 @@ async function refresh() {
     if (mine !== revision) return;
     disconnected(
       error.status === 401
-        ? "This link has expired. Choose “Open Nearo on Web” in the Nearo menu bar to reconnect."
-        : "Nearo is unavailable. Check that the app is running and web access is on."
+        ? "This link has expired. Choose “Open Interlay on Web” in the Interlay menu bar to reconnect."
+        : "Interlay is unavailable. Check that the app is running and web access is on."
     );
   }
 }
@@ -1199,7 +1199,7 @@ async function action(name, id, el) {
       return;
     }
     case "deleteCommand":
-      confirmAction("Delete command?", "Remove this command from Nearo?", "deleteCommand", { id });
+      confirmAction("Delete command?", "Remove this command from Interlay?", "deleteCommand", { id });
       return;
     case "duplicateCommand":
       await run(name, { id });
@@ -1230,11 +1230,11 @@ async function action(name, id, el) {
     case "stopWeb":
       dialog(
         "Turn off web access?",
-        "<p>You can enable it again in Nearo Settings on this Mac.</p>",
+        "<p>You can enable it again in Interlay Settings on this Mac.</p>",
         "Turn off",
         async () => {
           await act("stopWeb");
-          disconnected("Web access is off. You can enable it again in Nearo Settings.");
+          disconnected("Web access is off. You can enable it again in Interlay Settings.");
         }
       );
       return;
@@ -1266,7 +1266,7 @@ async function action(name, id, el) {
         await run(
           name,
           { id },
-          ["ring", "ping", "sendFiles", "lock"].includes(name) ? "Request sent to Nearo" : ""
+          ["ring", "ping", "sendFiles", "lock"].includes(name) ? "Request sent to Interlay" : ""
         );
       }
   }

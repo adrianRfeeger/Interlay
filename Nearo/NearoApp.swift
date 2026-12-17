@@ -153,7 +153,7 @@ struct NearoApp: App {
     private var mainWindow: some Scene {
         // The AppKit status panel uses the same SwiftUI scene even after its last window closes.
         delegate.mainWindowAction = openWindow
-        return Window("Nearo", id: "main") {
+        return Window("Interlay", id: "main") {
             MainWindowView(appModel: appModel, initialSection: Self.demoSection ?? .overview)
                 .nearoMotionPreference()
         }

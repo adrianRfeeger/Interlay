@@ -130,7 +130,7 @@ final class ShareInbox {
         guard total > 0 else {
             NearoLog("[ShareInbox] Nothing sendable in \(entries.count) shared item(s)")
             if skippedFolders > 0 {
-                notify(title: "Folders can't be sent", body: "Nearo sends files, not folders. Select the files inside instead.")
+                notify(title: "Folders can't be sent", body: "Interlay sends files, not folders. Select the files inside instead.")
             }
             return
         }

@@ -47,9 +47,9 @@ struct ReleaseFeedTests {
 
     @Test func picksTheZipForThisArchitecture() throws {
         let found = try #require(ReleaseFeed.available(from: release(assets: [
-            "Nearo-1.6-AppleSilicon.dmg", "Nearo-1.6-AppleSilicon.zip", "Nearo-1.6-Intel.zip",
+            "Interlay-1.6-AppleSilicon.dmg", "Interlay-1.6-AppleSilicon.zip", "Interlay-1.6-Intel.zip",
         ])))
-        #expect(found.archiveURL.lastPathComponent == "Nearo-1.6-\(ReleaseFeed.architectureLabel).zip")
+        #expect(found.archiveURL.lastPathComponent == "Interlay-1.6-\(ReleaseFeed.architectureLabel).zip")
         #expect(found.archiveSHA256 == "abcdef")
         #expect(found.notes == "### New\n- A thing")
     }
@@ -57,20 +57,20 @@ struct ReleaseFeedTests {
     @Test func readsTheStableReleaseManifest() throws {
         let json = Data("""
             {"version": "1.7", "tag": "v1.7", "notes": "### New\\n- A thing",
-             "archives": {"AppleSilicon": {"name": "Nearo-1.7-AppleSilicon.zip", "size": 10, "sha256": "ABC"},
-                          "Intel": {"name": "Nearo-1.7-Intel.zip", "size": 11, "sha256": "DEF"}}}
+             "archives": {"AppleSilicon": {"name": "Interlay-1.7-AppleSilicon.zip", "size": 10, "sha256": "ABC"},
+                          "Intel": {"name": "Interlay-1.7-Intel.zip", "size": 11, "sha256": "DEF"}}}
             """.utf8)
         let manifest = try JSONDecoder().decode(UpdateManifest.self, from: json)
         let found = try #require(ReleaseFeed.available(from: manifest))
         #expect(found.version == AppVersion("1.7"))
-        #expect(found.archiveURL.absoluteString == "https://github.com/\(ReleaseFeed.repository)/releases/download/v1.7/Nearo-1.7-\(ReleaseFeed.architectureLabel).zip")
+        #expect(found.archiveURL.absoluteString == "https://github.com/\(ReleaseFeed.repository)/releases/download/v1.7/Interlay-1.7-\(ReleaseFeed.architectureLabel).zip")
         #expect(found.archiveSHA256 == (ReleaseFeed.architectureLabel == "Intel" ? "def" : "abc"))
     }
 
     @Test func offersNothingWithoutAZip() {
-        #expect(ReleaseFeed.available(from: release(assets: ["Nearo-1.6-AppleSilicon.dmg", "Nearo-1.6-Intel.dmg"])) == nil)
-        #expect(ReleaseFeed.available(from: release(assets: ["Nearo-1.6-AppleSilicon.zip", "Nearo-1.6-Intel.zip"], prerelease: true)) == nil)
-        #expect(ReleaseFeed.available(from: release(tag: "nightly", assets: ["Nearo-nightly-AppleSilicon.zip"])) == nil)
+        #expect(ReleaseFeed.available(from: release(assets: ["Interlay-1.6-AppleSilicon.dmg", "Interlay-1.6-Intel.dmg"])) == nil)
+        #expect(ReleaseFeed.available(from: release(assets: ["Interlay-1.6-AppleSilicon.zip", "Interlay-1.6-Intel.zip"], prerelease: true)) == nil)
+        #expect(ReleaseFeed.available(from: release(tag: "nightly", assets: ["Interlay-nightly-AppleSilicon.zip"])) == nil)
     }
 
     @Test func dropsInstallSectionsFromOlderNotes() {
@@ -78,7 +78,7 @@ struct ReleaseFeedTests {
             ## What's New in Nearo 1.5
 
             ### ⬇️ Pick your download
-            - **Apple Silicon:** `Nearo-1.5-AppleSilicon.dmg`
+            - **Apple Silicon:** `Interlay-1.5-AppleSilicon.dmg`
 
             ### 📤 Nearo in the Share menu
             - Share from Finder.
@@ -110,7 +110,7 @@ struct ReleaseFeedTests {
         let root = Self.fixture!.appendingPathComponent(UUID().uuidString)
         let apps = root.appendingPathComponent("Applications")
         try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
-        let installed = apps.appendingPathComponent("Nearo.app")
+        let installed = apps.appendingPathComponent("Interlay.app")
         try FileManager.default.copyItem(at: Self.fixture!.appendingPathComponent("old.app"), to: installed)
         return (UpdateInstaller(bundleURL: installed, stagingDirectory: root.appendingPathComponent("Staging")), installed)
     }

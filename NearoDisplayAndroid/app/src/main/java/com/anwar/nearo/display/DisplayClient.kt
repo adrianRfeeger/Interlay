@@ -298,7 +298,7 @@ internal class DisplayClient(
                 } catch (error: Exception) {
                     if (done.compareAndSet(false, true) && !closed.get()) onError(error)
                 }
-            }, "Nearo video output").apply { start() }
+            }, "Interlay video output").apply { start() }
         }
 
         fun submit(frame: ByteArray, timestamp: Long) {

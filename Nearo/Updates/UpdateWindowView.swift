@@ -33,8 +33,8 @@ struct UpdateWindowView: View {
 
     private var title: String {
         switch controller.state {
-        case .available(let release), .installing(let release, _): "Nearo \(release.version) is available"
-        case .upToDate: "Nearo is up to date"
+        case .available(let release), .installing(let release, _): "Interlay \(release.version) is available"
+        case .upToDate: "Interlay is up to date"
         case .failed: "Update failed"
         case .checking, .idle: "Checking for updates…"
         }
