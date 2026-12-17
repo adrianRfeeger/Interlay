@@ -718,3 +718,6 @@ Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/ConnectorBluetooth
 Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/UsbEndpointReceiver.kt,Pending,,
 Integration,scripts/verify-branding.sh,Pending,,
 Mac,Interlay/Input/EdgeEventTapCapture.swift,Pending,,
+Integration,docs/android-verification.md,Pending,,
+Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/InterlayAccessChecklist.kt,Pending,,
+Connector,kdeconnect-android/src/test/java/org/kde/kdeconnect/InterlayAccessChecklistTest.kt,Pending,,

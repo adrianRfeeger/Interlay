@@ -1,8 +1,8 @@
 diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
-index 9f4575c..22d864e 100644
+index 2c4a9ed..fa4dfd7 100644
 --- a/src/main/AndroidManifest.xml
 +++ b/src/main/AndroidManifest.xml
-@@ -482,6 +482,14 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+@@ -484,6 +484,14 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
              android:configChanges="orientation|screenSize|keyboardHidden"
              android:screenOrientation="landscape" />
  
@@ -304,7 +304,7 @@ index bbf8b33..b964463 100644
          )
          receiver = DisplayClient(currentOffer, surface.holder.surface,
 diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
-index fefa16f..5348927 100644
+index d2c46cb..ed2db1d 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
 @@ -93,11 +93,29 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
@@ -338,7 +338,7 @@ index fefa16f..5348927 100644
              val menuEntries: Collection<Plugin.PluginUiMenuEntry> = if (device.isReachable) {
                  device.loadedPlugins.values.flatMap { it.getUiMenuEntries() }
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
-index de85f83..5ecea39 100644
+index a789092..98d1df4 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
 @@ -65,10 +65,15 @@ fun PluginsScreen(
