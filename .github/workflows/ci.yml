@@ -24,7 +24,7 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
-      - name: Build Nearo (${{ matrix.arch }})
+      - name: Build Interlay (${{ matrix.arch }})
         run: |
           xcodebuild -project Nearo.xcodeproj -scheme Nearo -configuration Release \
             -destination 'generic/platform=macOS' \
