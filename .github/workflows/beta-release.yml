@@ -1,4 +1,4 @@
-name: Nearo beta release
+name: Interlay beta release
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
           tag="beta-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:7}"
           cd dist
           shasum -a 256 -c SHA256SUMS-*.txt
-          assets=(Nearo-*.dmg Nearo-*.zip SHA256SUMS-*.txt)
+          assets=(Interlay-*.dmg Interlay-*.zip SHA256SUMS-*.txt)
 
           if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
             if [[ "$draft" == false ]]; then
@@ -36,7 +36,7 @@ jobs:
             fi
           else
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Nearo Beta $GITHUB_RUN_NUMBER" --draft --prerelease \
+              --title "Interlay Beta $GITHUB_RUN_NUMBER" --draft --prerelease \
               --notes "Built from beta commit $GITHUB_SHA. Download the DMG for your Mac."
           fi
           gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
