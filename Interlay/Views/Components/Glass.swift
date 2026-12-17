@@ -1,0 +1,287 @@
+//
+//  Glass.swift
+//  Interlay
+//
+//  Interlay's surface language: Liquid Glass on macOS 26, the system's
+//  translucent materials on macOS 15, same shapes and spacing on both.
+//  Glass is used for things that float over content (panels, round buttons,
+//  status pills), never as a fill for whole screens.
+//
+
+import SwiftUI
+
+enum GlassMetrics {
+    static let panelRadius: CGFloat = 20
+    static let cardRadius: CGFloat = 40
+}
+
+extension View {
+    /// A floating panel: Liquid Glass, or a thick material with a hairline edge.
+    @ViewBuilder
+    func glassPanel(radius: CGFloat = GlassMetrics.panelRadius) -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular, in: .rect(cornerRadius: radius, style: .continuous))
+        } else {
+            self
+                .background(.regularMaterial, in: .rect(cornerRadius: radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+        }
+    }
+
+    /// A text field's capsule: glass on macOS 26, a soft fill before.
+    @ViewBuilder
+    func glassCapsule() -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular, in: .capsule)
+        } else {
+            self
+                .background(.quaternary.opacity(0.7), in: .capsule)
+        }
+    }
+
+    /// A small text button: glass on macOS 26, bordered before.
+    @ViewBuilder
+    func glassButton() -> some View {
+        if #available(macOS 26.0, *) {
+            self.buttonStyle(.glass)
+        } else {
+            self.buttonStyle(.bordered)
+        }
+    }
+
+    /// Glass over imagery (the phone card), where the material should stay clear.
+    @ViewBuilder
+    func clearGlass(in shape: some Shape) -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.clear, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
+/// A round glass button with a symbol, and optionally a caption under it.
+struct GlassCircleButton: View {
+    let title: String
+    let systemImage: String
+    var showsTitle = true
+    var size: CGFloat = 44
+    var isProminent = false
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            button
+            if showsTitle {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .help(title)
+    }
+
+    @ViewBuilder
+    private var button: some View {
+        let label = Image(systemName: systemImage)
+            .symbolRenderingMode(.hierarchical)
+            .font(.system(size: size * 0.38, weight: .medium))
+            .frame(width: size, height: size)
+            .contentShape(.circle)
+            .accessibilityLabel(title)
+
+        if #available(macOS 26.0, *) {
+            if isProminent {
+                Button(action: action) { label }
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.circle)
+            } else {
+                Button(action: action) { label }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            }
+        } else {
+            Button(action: action) { label }
+                .buttonStyle(.plain)
+                .foregroundStyle(isProminent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .background(isProminent ? AnyShapeStyle(.tint) : AnyShapeStyle(.regularMaterial), in: .circle)
+                .overlay(Circle().strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
+        }
+    }
+}
+
+/// A small capsule saying how a device is connected.
+struct StatusPill: View {
+    let text: String
+    let systemImage: String
+    var tint: Color = .green
+
+    var body: some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(tint)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .font(.callout.weight(.medium))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassPanel(radius: 100)
+    }
+}
+
+/// A section heading over a glass panel.
+struct PanelHeader<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: Trailing
+
+    init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
+        self.title = title
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.headline)
+            Spacer()
+            trailing
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+// MARK: - Pages
+
+/// A device section laid out like the Overview: a scrolling column with a
+/// title, then glass sections.
+struct GlassPage<Trailing: View, Content: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var content: Content
+
+    init(_ title: String, subtitle: String,
+         @ViewBuilder trailing: () -> Trailing = { EmptyView() },
+         @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing()
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.system(size: 25, weight: .semibold))
+                        Text(subtitle)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    trailing
+                }
+                .padding(.horizontal, 4)
+                content
+            }
+            .frame(maxWidth: 800, alignment: .leading)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// A titled glass panel, with an optional note under it.
+struct GlassSection<Trailing: View, Content: View>: View {
+    let title: String
+    var footer: String?
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var content: Content
+
+    init(_ title: String, footer: String? = nil,
+         @ViewBuilder trailing: () -> Trailing = { EmptyView() },
+         @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.trailing = trailing()
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PanelHeader(title) { trailing }
+            VStack(spacing: 0) { content }
+                .workspaceCard()
+            if let footer {
+                Text(footer)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Padding for a row inside a glass panel.
+    func glassRow() -> some View {
+        padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Entrance
+
+private struct StaggeredEntrance: ViewModifier {
+    let index: Int
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @AppStorage(MotionPreference.key) private var interlayReduceMotion = false
+    @State private var isShown = false
+
+    private var reduceMotion: Bool { systemReduceMotion || interlayReduceMotion }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isShown ? 1 : 0)
+            .offset(y: isShown || reduceMotion ? 0 : -8)
+            .onAppear {
+                guard !isShown else { return }
+                if reduceMotion {
+                    isShown = true
+                } else {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.82).delay(Double(index) * 0.045)) {
+                        isShown = true
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    /// Fades and settles in after the ones before it, e.g. the popover's panels.
+    func staggeredEntrance(_ index: Int) -> some View {
+        modifier(StaggeredEntrance(index: index))
+    }
+}
+
+enum DeviceSymbols {
+    /// A battery symbol for a level, with a bolt while charging.
+    static func battery(_ percent: Int, charging: Bool) -> String {
+        if charging { return "battery.100percent.bolt" }
+        switch percent {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
+        }
+    }
+}

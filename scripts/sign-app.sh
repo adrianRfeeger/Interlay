@@ -1,12 +1,12 @@
 # Sourced by the build scripts.
 #
-#   sign_nearo_app APP ROOT CODESIGN_ARGS...
+#   sign_interlay_app APP ROOT CODESIGN_ARGS...
 #
 # Signs inside-out so each extension keeps the entitlements in
 # ROOT/<Name>/<Name>.entitlements. `codesign --deep` would re-sign them
 # without entitlements, and macOS never loads an unsandboxed extension.
 
-sign_nearo_app() {
+sign_interlay_app() {
   local app=$1 root=$2
   shift 2
   local code name

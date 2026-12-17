@@ -36,7 +36,7 @@ jobs:
         env:
           REQUESTED_TAG: ${{ inputs.version }}
         run: |
-          version=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Release -showBuildSettings |
+          version=$(xcodebuild -project Interlay.xcodeproj -target Interlay -configuration Release -showBuildSettings |
             awk -F' = ' '/ MARKETING_VERSION = / { print $2 }')
           tag=${REQUESTED_TAG:-v$version}
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
@@ -47,11 +47,11 @@ jobs:
         run: |
           # Exercise the selected release source with the invoking workflow's test tooling.
           # Apply the test-only entry point to the tagged file while preserving its app implementation.
-          git diff "$RELEASE_SHA" "$GITHUB_SHA" -- Nearo/NearoApp.swift > "$RUNNER_TEMP/host.patch"
+          git diff "$RELEASE_SHA" "$GITHUB_SHA" -- Interlay/InterlayApp.swift > "$RUNNER_TEMP/host.patch"
           if [[ -s "$RUNNER_TEMP/host.patch" ]]; then git apply "$RUNNER_TEMP/host.patch"; fi
-          git restore --source="$GITHUB_SHA" --worktree -- NearoTests scripts/test-updater.sh
+          git restore --source="$GITHUB_SHA" --worktree -- InterlayTests scripts/test-updater.sh
           scripts/test-updater.sh
-          git restore --worktree -- NearoTests scripts/test-updater.sh Nearo/NearoApp.swift
+          git restore --worktree -- InterlayTests scripts/test-updater.sh Interlay/InterlayApp.swift
           git diff --exit-code HEAD --
 
       - name: Show macOS test host crash details
@@ -71,11 +71,11 @@ jobs:
 
       - name: Import the release identity
         env:
-          CERTIFICATE: ${{ secrets.NEARO_SIGNING_P12_BASE64 }}
-          PASSWORD: ${{ secrets.NEARO_SIGNING_P12_PASSWORD }}
+          CERTIFICATE: ${{ secrets.INTERLAY_SIGNING_P12_BASE64 }}
+          PASSWORD: ${{ secrets.INTERLAY_SIGNING_P12_PASSWORD }}
         run: |
-          : "${CERTIFICATE:?Set NEARO_SIGNING_P12_BASE64}" "${PASSWORD:?Set NEARO_SIGNING_P12_PASSWORD}"
-          keychain="$RUNNER_TEMP/nearo-signing.keychain-db"
+          : "${CERTIFICATE:?Set INTERLAY_SIGNING_P12_BASE64}" "${PASSWORD:?Set INTERLAY_SIGNING_P12_PASSWORD}"
+          keychain="$RUNNER_TEMP/interlay-signing.keychain-db"
           keychain_password=$(openssl rand -hex 24)
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
@@ -86,18 +86,18 @@ jobs:
           rm "$RUNNER_TEMP/identity.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
           security find-certificate -p "$keychain" > "$RUNNER_TEMP/release-cert.pem"
-          # The release certificate can be a dedicated, self-signed Nearo identity.
+          # The release certificate can be a dedicated, self-signed Interlay identity.
           if openssl verify -check_ss_sig -CAfile "$RUNNER_TEMP/release-cert.pem" "$RUNNER_TEMP/release-cert.pem" >/dev/null 2>&1; then
             sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/release-cert.pem"
           fi
           identity=$(security find-identity -p codesigning "$keychain" | awk '/1\) / { print $2; exit }')
           [[ "$identity" =~ ^[A-Fa-f0-9]{40}$ ]]
-          echo "NEARO_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
-          echo "NEARO_SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          echo "INTERLAY_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "INTERLAY_SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
       - name: Build and sign both architectures
         env:
-          NEARO_REQUIRE_SIGNING: '1'
+          INTERLAY_REQUIRE_SIGNING: '1'
         run: scripts/release.sh
 
       - name: Launch the packaged Apple Silicon app

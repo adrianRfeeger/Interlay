@@ -7,7 +7,7 @@ set -euo pipefail
   exit 2
 }
 tag="$1"
-notes=$(awk '/<!-- nearo:install -->/{exit} {print}' "$2")
+notes=$(awk '/<!-- interlay:install -->/{exit} {print}' "$2")
 directory="$3"
 version="${tag#v}"
 

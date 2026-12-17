@@ -1,6 +1,6 @@
-# Nearo size and performance
+# Interlay size and performance
 
-Measured on November 26, 2026, using prelaunch Nearo 1.9.1 (build 15), the launch-candidate source with the architecture walk fixtures, and Xcode 27.2 (27B52). These are local release-candidate measurements.
+Measured on November 26, 2026, using prelaunch Interlay 1.9.1 (build 15), the launch-candidate source with the architecture walk fixtures, and Xcode 27.2 (27B52). These are local release-candidate measurements.
 
 ## Download and installed sizes
 
@@ -11,12 +11,12 @@ Measured on November 26, 2026, using prelaunch Nearo 1.9.1 (build 15), the launc
 
 MB uses 1,000,000 bytes. The Apple Silicon DMG contains 4,865,218 bytes and the Intel DMG contains 5,067,641. The app column sums regular-file lengths inside the signed bundle, including bundled extensions, resources and frameworks. It excludes directory metadata, symlinks and filesystem allocation overhead. The exact totals are 7,964,354 and 8,062,914 bytes respectively.
 
-To repeat, run `scripts/release.sh` in a clean working copy, using its default local packaging mode. Read each DMG and ZIP length with `stat -f '%z' dist/Nearo-*.{dmg,zip}`. Extract the corresponding updater ZIP with `ditto -x -k` into an empty directory, then run this from that directory.
+To repeat, run `scripts/release.sh` in a clean working copy, using its default local packaging mode. Read each DMG and ZIP length with `stat -f '%z' dist/Interlay-*.{dmg,zip}`. Extract the corresponding updater ZIP with `ditto -x -k` into an empty directory, then run this from that directory.
 
 ```sh
-find Nearo.app -type f -exec stat -f '%z' {} + | awk '{ total += $1 } END { print total }'
-lipo -archs Nearo.app/Contents/MacOS/Nearo
-codesign --verify --deep --strict Nearo.app
+find Interlay.app -type f -exec stat -f '%z' {} + | awk '{ total += $1 } END { print total }'
+lipo -archs Interlay.app/Contents/MacOS/Interlay
+codesign --verify --deep --strict Interlay.app
 ```
 
 Both packaged executables matched their labeled architecture. Disk-image verification, SHA-256 checks and bundle signature verification passed for both builds.
@@ -35,7 +35,7 @@ The host was an 8-core MacBook Pro with an Apple M1 Pro, 16 GiB of RAM and macOS
 
 For this run the benchmark used a copy of the measured Apple Silicon app with an isolated bundle identifier and a fresh ad-hoc signature. It used the release executable and standard startup path. After a 30-second warm-up, `ps -p PID -o time=,rss=` recorded the process's cumulative CPU time and resident memory once per second, from sample 0 through sample 60. CPU is the difference in cumulative CPU seconds divided by elapsed monotonic seconds, multiplied by 100. RSS is in KiB from `ps`, divided by 1,024 to report MiB.
 
-These figures describe one offline idle run on one Mac. Connected workloads, open windows, background helpers, Intel runtime performance, and macOS memory pressure can give different results. The CPU and RSS columns cover the main Nearo process only.
+These figures describe one offline idle run on one Mac. Connected workloads, open windows, background helpers, Intel runtime performance, and macOS memory pressure can give different results. The CPU and RSS columns cover the main Interlay process only.
 
 ### Repeat the idle sample
 
@@ -44,9 +44,9 @@ From the repository root with the Apple Silicon release ZIP in `dist/`, run the 
 ```sh
 bench=$(mktemp -d)
 mkdir -p "$bench/profile"
-ditto -x -k dist/Nearo-1.9.1-AppleSilicon.zip "$bench"
-app="$bench/Nearo.app"
-plutil -replace CFBundleIdentifier -string com.anwar.nearo.benchmark.offline "$app/Contents/Info.plist"
+ditto -x -k dist/Interlay-1.9.1-AppleSilicon.zip "$bench"
+app="$bench/Interlay.app"
+plutil -replace CFBundleIdentifier -string com.adrianfeeger.interlay.benchmark.offline "$app/Contents/Info.plist"
 codesign --force --deep --sign - "$app"
 cat > "$bench/offline.sb" <<'PROFILE'
 (version 1)
@@ -57,8 +57,8 @@ cat > "$bench/offline.sb" <<'PROFILE'
 (deny network-outbound (remote unix-socket (path "/var/run/mDNSResponder")))
 PROFILE
 CFFIXED_USER_HOME="$bench/profile" sandbox-exec -f "$bench/offline.sb" \
-  "$app/Contents/MacOS/Nearo" -nearo_bluetooth_enabled NO \
-  -nearo_tailscale_discovery NO -nearo_update_automatic NO -nearo_files_enabled NO &
+  "$app/Contents/MacOS/Interlay" -interlay_bluetooth_enabled NO \
+  -interlay_tailscale_discovery NO -interlay_update_automatic NO -interlay_files_enabled NO &
 bench_pid=$!
 sleep 30
 python3 - "$bench_pid" <<'PY'

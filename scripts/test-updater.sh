@@ -12,7 +12,7 @@ cleanup() {
 trap cleanup EXIT
 
 # The test key never becomes a release identity. Scope codesign to this keychain.
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Nearo Updater Test' \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Interlay Updater Test' \
   -addext 'basicConstraints=critical,CA:false' -addext 'keyUsage=critical,digitalSignature' -addext 'extendedKeyUsage=critical,codeSigning' \
   -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
 openssl pkcs12 -export -inkey "$work/key.pem" -in "$work/cert.pem" \
@@ -41,7 +41,7 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
 fi
 
 # Sign the real built app and its embedded extensions, using disposable copies.
-xcode=(xcodebuild -project Nearo.xcodeproj -scheme Nearo -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath .build)
+xcode=(xcodebuild -project Interlay.xcodeproj -scheme Interlay -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath .build)
 "${xcode[@]}" build -quiet
 fixture="$work/fixture"
 mkdir -p "$fixture" "$work/new"
@@ -96,8 +96,8 @@ jq -n --arg url "$server" --arg name "Interlay-1.0.1-$label.zip" --arg digest "s
   '{tag_name:"v1.0.1",draft:false,prerelease:false,html_url:$url,assets:[{name:$name,size:$size,digest:$digest,browser_download_url:($url+"/new.zip")}]}' \
   > "$fixture/latest.json"
 
-TEST_RUNNER_NEARO_UPDATE_FIXTURE="$fixture" TEST_RUNNER_NEARO_UPDATE_SERVER="$server" \
-  TEST_RUNNER_NEARO_UPDATE_FEED="$server/latest.json" \
-  "${xcode[@]}" test 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) NEARO_UPDATER_TEST_HOST' -parallel-testing-enabled NO \
-    -only-testing:NearoTests/AppVersionTests -only-testing:NearoTests/ReleaseFeedTests \
-    -only-testing:NearoTests/UpdateInstallerTests
+TEST_RUNNER_INTERLAY_UPDATE_FIXTURE="$fixture" TEST_RUNNER_INTERLAY_UPDATE_SERVER="$server" \
+  TEST_RUNNER_INTERLAY_UPDATE_FEED="$server/latest.json" \
+  "${xcode[@]}" test 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) INTERLAY_UPDATER_TEST_HOST' -parallel-testing-enabled NO \
+    -only-testing:InterlayTests/AppVersionTests -only-testing:InterlayTests/ReleaseFeedTests \
+    -only-testing:InterlayTests/UpdateInstallerTests

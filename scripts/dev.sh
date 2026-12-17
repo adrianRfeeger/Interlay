@@ -1,10 +1,10 @@
 #!/bin/zsh
 #
-# Builds Nearo in Debug and runs it as part of your terminal session:
+# Builds Interlay in Debug and runs it as part of your terminal session:
 # closing the window (or Ctrl+C) quits the app with it.
 #
 #   scripts/dev.sh                      build and run attached
-#   scripts/dev.sh -NearoDemoData       app arguments pass through
+#   scripts/dev.sh -InterlayDemoData       app arguments pass through
 #   scripts/dev.sh --watch              rebuild + restart on source changes
 #   scripts/dev.sh --build-only         build and verify the app bundle, then exit
 #   scripts/dev.sh --detach             launch detached and return
@@ -14,7 +14,7 @@
 # build plus a relaunch (a few seconds). A failed build never takes down
 # the running app, so you can fix the error without losing your session.
 #
-# If a Nearo is already running (the installed release or a previous dev
+# If an Interlay is already running (the installed release or a previous dev
 # build), it is quit first: the two share a bundle id and would otherwise
 # fight over the listening port and pairing.
 #
@@ -49,14 +49,14 @@ build() {
   # Explicit `|| return 1` guards throughout: inside `if build; then`,
   # `set -e` is suspended, so a failed step would otherwise fall through
   # and report success — restarting the watch loop on a stale binary.
-  xcodebuild -project Nearo.xcodeproj -scheme Nearo -configuration Debug \
+  xcodebuild -project Interlay.xcodeproj -scheme Interlay -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
     build -quiet || return 1
   [[ -x "$BINARY" ]] || { echo "Build produced no app at $APP" >&2; return 1; }
 
   # Xcode's Info.plist generation forces CFBundleName to the product name
-  # ("Nearo"), overriding the value in Info.plist — but CFBundleDisplayName
+  # ("Interlay"), overriding the value in Info.plist — but CFBundleDisplayName
   # from Info.plist survives. The app menu reads CFBundleName, so copy the
   # display name over it before signing.
   plutil -replace CFBundleName \
@@ -64,17 +64,17 @@ build() {
     "$APP/Contents/Info.plist" || return 1
 
   # Ad-hoc sign the local Debug build.
-  sign_nearo_app "$APP" "$ROOT" --sign - 2>/dev/null || return 1
+  sign_interlay_app "$APP" "$ROOT" --sign - 2>/dev/null || return 1
 }
 
-# Quit a running Nearo gracefully, then fall back to a hard kill if it
+# Quit a running Interlay gracefully, then fall back to a hard kill if it
 # hasn't left within five seconds. Match the process name, not the path:
 # a `-f` pattern would also match any shell whose command line merely
 # mentions it.
 quit_running() {
   pgrep -x Interlay >/dev/null 2>&1 || return 0
   echo "==> Quitting running Interlay"
-  osascript -e 'tell application id "com.anwar.Nearo" to quit' >/dev/null 2>&1 || true
+  osascript -e 'tell application id "com.adrianfeeger.Interlay" to quit' >/dev/null 2>&1 || true
   for i in {1..50}; do
     pgrep -x Interlay >/dev/null 2>&1 || return 0
     sleep 0.1
@@ -120,16 +120,16 @@ launch "$@"
 trap '[[ "$app_pid" -gt 0 ]] && kill "$app_pid" 2>/dev/null' EXIT
 trap 'exit 0' INT TERM HUP
 
-# Sources under Nearo/; editor swap files and dotfiles are skipped.
+# Sources under Interlay/; editor swap files and dotfiles are skipped.
 sources() {
-  find Nearo -type f -not -name '.*' -not -name '*.swp' 2>/dev/null
+  find Interlay -type f -not -name '.*' -not -name '*.swp' 2>/dev/null
 }
 
 # A change is a file newer than the marker (edits, additions) or a shift
 # in the file count (deletions, which `-newer` cannot see).
 last_count=$(sources | wc -l)
 changed() {
-  [[ -n "$(find Nearo -type f -not -name '.*' -not -name '*.swp' \
+  [[ -n "$(find Interlay -type f -not -name '.*' -not -name '*.swp' \
         -newer "$MARKER" -print -quit 2>/dev/null)" ]] && return 0
   [[ "$(sources | wc -l)" != "$last_count" ]]
 }

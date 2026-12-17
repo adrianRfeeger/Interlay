@@ -1,0 +1,365 @@
+diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+index 99f2b64..9f4575c 100644
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -74,9 +74,9 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <uses-permission android:name="android.permission.CAMERA" />
+ 
+     <application
+-        android:icon="@mipmap/ic_launcher"
+-        android:roundIcon="@mipmap/ic_launcher_round"
+-        android:label="@string/kde_connect"
++        android:icon="@mipmap/interlay_launcher"
++        android:roundIcon="@mipmap/interlay_launcher"
++        android:label="@string/interlay_name"
+         android:banner="@mipmap/ic_launcher_banner"
+         android:supportsRtl="true"
+         android:allowBackup="false"
+@@ -164,7 +164,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+         </activity>
+         <activity
+             android:name="org.kde.kdeconnect.plugins.share.SendFileActivity"
+-            android:label="@string/kde_connect"
++            android:label="@string/interlay_name"
+             android:exported="true"
+             android:parentActivityName="org.kde.kdeconnect.ui.MainActivity">
+             <meta-data
+@@ -470,7 +470,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+         </service>
+ 
+         <service android:name="org.kde.kdeconnect.plugins.runcommand.RunCommandControlsProviderService"
+-            android:label="@string/kde_connect"
++            android:label="@string/interlay_name"
+             android:exported="true"
+             android:permission="android.permission.BIND_CONTROLS">
+             <intent-filter>
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
+index f5bf7ba..bbf8b33 100644
+--- a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
+@@ -47,7 +47,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+     @SuppressLint("ClickableViewAccessibility", "UseSwitchCompatOrMaterialCode")
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+-        val root = FrameLayout(this).apply { setBackgroundColor(0xFF111111.toInt()) }
++        val root = FrameLayout(this).apply { setBackgroundColor(0xFF081929.toInt()) }
+         viewport = FrameLayout(this).apply { addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSurface() } }
+         root.addView(viewport, FrameLayout.LayoutParams(-1, -1))
+         surface = SurfaceView(this).apply {
+@@ -75,7 +75,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         // Keep the Surface available for a new decoder while fully covering
+         // the last rendered frame outside an active stream.
+         connectionBackground = View(this).apply {
+-            setBackgroundColor(0xFF111111.toInt())
++            setBackgroundColor(0xFF081929.toInt())
+             isClickable = true
+             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+         }
+@@ -83,12 +83,28 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+ 
+         controls = LinearLayout(this).apply {
+             orientation = LinearLayout.VERTICAL
+-            setPadding(24, 20, 24, 20)
+-            setBackgroundColor(0xE61A1A1A.toInt())
++            val unit = resources.displayMetrics.density
++            val inset = (20 * unit).toInt()
++            setPadding(inset, inset, inset, inset)
++            background = android.graphics.drawable.GradientDrawable(
++                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
++                intArrayOf(0xFA16375A.toInt(), 0xFA0A3039.toInt())
++            ).apply {
++                cornerRadius = 24 * unit
++                setStroke(unit.toInt().coerceAtLeast(1), 0x504BE1CA)
++            }
++            addView(TextView(context).apply {
++                text = "Interlay Display"
++                setTextColor(0xFF7CE9D4.toInt())
++                textSize = 21f
++                setTypeface(typeface, android.graphics.Typeface.BOLD)
++                setPadding(0, 0, 0, inset / 2)
++            })
+         }
+-        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 18f }
++        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 16f }
+         controls.addView(status)
+         touchSwitch = Switch(this).apply {
++            setTextColor(0xFFFFFFFF.toInt())
+             text = "Touch control"
+             setOnCheckedChangeListener { _, checked ->
+                 if (!checked && dragging) receiver?.sendTouch(2, 0f, 0f)
+@@ -99,6 +115,8 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         }
+         controls.addView(touchSwitch)
+         reconnectButton = Button(this).apply {
++            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF72E2CD.toInt())
++            setTextColor(0xFF08283A.toInt())
+             text = "Reconnect"
+             setOnClickListener {
+                 retryDeadline = 0
+@@ -107,6 +125,8 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+         }
+         controls.addView(reconnectButton)
+         endButton = Button(this).apply {
++            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF234969.toInt())
++            setTextColor(0xFFFFFFFF.toInt())
+             text = "Close"
+             setOnClickListener {
+                 if (videoVisible) offer?.let { plugin?.disconnect(it.token) }
+diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
+index b9bde72..96878d6 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
+@@ -254,6 +254,7 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
+                                         device.isPluginEnabled(plugin.pluginKey)
+                                     }
+                                 PluginsScreen(
++                                    peerName = device.name,
+                                     pluginsWithButtons = pluginsWithButtons,
+                                     pluginsNeedPermissions = pluginsNeedPermissions,
+                                     pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/InterlayBanner.kt b/src/main/java/org/kde/kdeconnect/ui/compose/InterlayBanner.kt
+new file mode 100644
+index 0000000..c276b40
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/InterlayBanner.kt
+@@ -0,0 +1,34 @@
++package org.kde.kdeconnect.ui.compose
++
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import org.kde.kdeconnect_tp.R
++
++@Composable
++fun InterlayBanner(title: String) {
++    Row(
++        Modifier.fillMaxWidth().padding(bottom = 16.dp)
++            .background(Brush.linearGradient(listOf(Color(0xFF152750), Color(0xFF0A434A))), RoundedCornerShape(24.dp))
++            .padding(horizontal = 8.dp, vertical = 8.dp),
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        Image(painterResource(R.drawable.interlay_mark), null, Modifier.size(84.dp))
++        Column(Modifier.weight(1f).padding(end = 12.dp)) {
++            Text(stringResource(R.string.interlay_name), style = MaterialTheme.typography.labelLarge, color = Color(0xFF82EBDA))
++            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = Color.White)
++        }
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt b/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt
+index 622702f..e5f36e4 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt
+@@ -6,6 +6,7 @@
+ 
+ package org.kde.kdeconnect.ui.compose
+ 
++import androidx.compose.ui.graphics.Color
+ import android.content.Context
+ import android.os.Build
+ import androidx.compose.foundation.isSystemInDarkTheme
+@@ -25,8 +26,18 @@ fun KdeTheme(context : Context, content: @Composable () -> Unit) {
+         }
+     } else {
+         when (isSystemInDarkTheme()) {
+-            true -> darkColorScheme()
+-            false -> lightColorScheme()
++            true -> darkColorScheme(
++                primary = Color(0xFF93C9FF), secondary = Color(0xFF65E2C9),
++                background = Color(0xFF091522), surface = Color(0xFF091522),
++                surfaceContainer = Color(0xFF11273A), surfaceVariant = Color(0xFF193449),
++                onSurface = Color(0xFFE5F2FF), onSurfaceVariant = Color(0xFFB3CADC)
++            )
++            false -> lightColorScheme(
++                primary = Color(0xFF175DAA), secondary = Color(0xFF006B60),
++                background = Color(0xFFF4F8FD), surface = Color(0xFFF4F8FD),
++                surfaceContainer = Color(0xFFFFFFFF), surfaceVariant = Color(0xFFE1EDF8),
++                onSurface = Color(0xFF10263B), onSurfaceVariant = Color(0xFF415A70)
++            )
+         }
+     }
+     MaterialTheme(
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt b/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt
+index 4d3c057..36cd8a8 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt
+@@ -24,7 +24,7 @@ import org.kde.kdeconnect_tp.R
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+ fun KdeTopAppBar(
+-    title: String = stringResource(R.string.kde_connect),
++    title: String = stringResource(R.string.interlay_name),
+     subTitle: String? = null,
+     navIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
+     navIconDescription: String = "",
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
+index 9a2e94e..9a09848 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
+@@ -7,6 +7,10 @@
+ package org.kde.kdeconnect.ui.compose.screen.device
+ 
+ import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.background
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.CardDefaults
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+@@ -48,6 +52,7 @@ import org.kde.kdeconnect_tp.R
+ 
+ @Composable
+ fun PluginsScreen(
++    peerName: String = "Interlay",
+     pluginsWithButtons: List<Plugin.PluginUiButton>,
+     pluginsNeedPermissions: List<Plugin>,
+     pluginsNeedOptionalPermissions: List<Plugin>,
+@@ -56,6 +61,7 @@ fun PluginsScreen(
+     actionNeedOptionalPermissions: (plugin: Plugin) -> Unit,
+ ) {
+     PluginsScreenContent(
++        peerName = peerName,
+         pluginsWithButtons = pluginsWithButtons,
+         pluginsNeedPermissions = pluginsNeedPermissions,
+         pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
+@@ -67,6 +73,7 @@ fun PluginsScreen(
+ 
+ @Composable
+ private fun PluginsScreenContent(
++    peerName: String = "Interlay",
+     pluginsWithButtons: List<Plugin.PluginUiButton>,
+     pluginsNeedPermissions: List<Plugin>,
+     pluginsNeedOptionalPermissions: List<Plugin>,
+@@ -83,6 +90,9 @@ private fun PluginsScreenContent(
+                 .verticalScroll(state = rememberScrollState())
+                 .padding(top = 16.dp, bottom = bottomPadding)
+         ) {
++            Column(Modifier.padding(horizontal = 16.dp)) {
++                org.kde.kdeconnect.ui.compose.InterlayBanner(peerName)
++            }
+             val numColumns = LocalResources.current.getInteger(R.integer.plugins_columns)
+ 
+             PluginButtons(
+@@ -152,7 +162,9 @@ private fun PluginButton(
+     onClick: () -> Unit
+ ) {
+     Card(
+-        shape = MaterialTheme.shapes.medium,
++        shape = RoundedCornerShape(22.dp),
++        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
++        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+         modifier = modifier.semantics { role = Role.Button },
+         onClick = onClick
+     ) {
+@@ -162,14 +174,17 @@ private fun PluginButton(
+         ) {
+             Icon(
+                 painter = painterResource(id = button.iconRes),
+-                modifier = Modifier.padding(top = 12.dp),
++                modifier = Modifier.size(42.dp)
++                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f), RoundedCornerShape(14.dp))
++                    .padding(9.dp),
++                tint = MaterialTheme.colorScheme.primary,
+                 contentDescription = null
+             )
+             Text(
+                 text = button.name,
+                 maxLines = 2,
+                 minLines = 2,
+-                fontSize = 18.sp,
++                fontSize = 16.sp,
+                 overflow = TextOverflow.Ellipsis
+             )
+         }
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
+index 3e7c840..88ac4a8 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
+@@ -99,6 +99,7 @@ private fun PairingScreenContent(
+             contentPadding = safeDrawingBottomPadding(),
+             state = lazyListState
+         ) {
++            item { org.kde.kdeconnect.ui.compose.InterlayBanner(stringResource(R.string.devices)) }
+             // Explanations
+             item {
+                 PairingExplanations(
+diff --git a/src/main/res/drawable/interlay_mark.xml b/src/main/res/drawable/interlay_mark.xml
+new file mode 100644
+index 0000000..db9438c
+--- /dev/null
++++ b/src/main/res/drawable/interlay_mark.xml
+@@ -0,0 +1,8 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <path android:fillColor="#4489EA" android:strokeColor="#ADDCFF" android:strokeWidth="1.6" android:pathData="M32,35 H59 Q67,35 67,43 V58 Q67,66 59,66 H32 Q24,66 24,58 V43 Q24,35 32,35Z"/>
++    <path android:fillColor="#28C3AA" android:strokeColor="#CCFFF4" android:strokeWidth="1.6" android:pathData="M51,35 Q51,27 59,27 H77 Q85,27 85,35 V73 Q85,81 77,81 H59 Q51,81 51,73Z"/>
++    <path android:fillColor="#55D5B6" android:pathData="M52,36 H59 Q67,36 67,43 V58 Q67,66 59,66 H52Z"/>
++    <path android:strokeColor="#08243D" android:strokeWidth="3.6" android:strokeLineCap="round" android:pathData="M51,66 H59 Q67,66 67,58 V49"/>
++    <path android:strokeColor="#AFDDFF" android:strokeWidth="1.5" android:pathData="M51,66 H59 Q67,66 67,58 V49"/>
++    <path android:fillColor="#FFFFFF" android:pathData="M48.6,50 a2.4,2.4 0,1 0,4.8 0 a2.4,2.4 0,1 0,-4.8 0"/>
++</vector>
+diff --git a/src/main/res/drawable/interlay_mono.xml b/src/main/res/drawable/interlay_mono.xml
+new file mode 100644
+index 0000000..d325082
+--- /dev/null
++++ b/src/main/res/drawable/interlay_mono.xml
+@@ -0,0 +1,4 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.5" android:pathData="M35,30H59Q67,30 67,38V52Q67,60 59,60H35Q27,60 27,52V38Q27,30 35,30Z"/>
++    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.5" android:pathData="M48,48Q48,40 56,40H73Q81,40 81,48V69Q81,77 73,77H56Q48,77 48,69Z"/>
++</vector>
+diff --git a/src/main/res/drawable/interlay_sky.xml b/src/main/res/drawable/interlay_sky.xml
+new file mode 100644
+index 0000000..16e5b27
+--- /dev/null
++++ b/src/main/res/drawable/interlay_sky.xml
+@@ -0,0 +1,3 @@
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <gradient android:angle="315" android:startColor="#071E2B" android:endColor="#10424A"/>
++</shape>
+diff --git a/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml b/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml
+new file mode 100644
+index 0000000..26f8e42
+--- /dev/null
++++ b/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml
+@@ -0,0 +1,5 @@
++<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
++    <background android:drawable="@drawable/interlay_sky"/>
++    <foreground android:drawable="@drawable/interlay_mark"/>
++    <monochrome android:drawable="@drawable/interlay_mono"/>
++</adaptive-icon>
+diff --git a/src/main/res/mipmap-anydpi/interlay_launcher.xml b/src/main/res/mipmap-anydpi/interlay_launcher.xml
+new file mode 100644
+index 0000000..ea02254
+--- /dev/null
++++ b/src/main/res/mipmap-anydpi/interlay_launcher.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
++    <path android:fillColor="#0C343E" android:pathData="M4,54a50,50 0,1 0,100 0a50,50 0,1 0,-100 0"/>
++    <path android:fillColor="#4489EA" android:strokeColor="#ADDCFF" android:strokeWidth="1.6" android:pathData="M32,35 H59 Q67,35 67,43 V58 Q67,66 59,66 H32 Q24,66 24,58 V43 Q24,35 32,35Z"/>
++    <path android:fillColor="#28C3AA" android:strokeColor="#CCFFF4" android:strokeWidth="1.6" android:pathData="M51,35 Q51,27 59,27 H77 Q85,27 85,35 V73 Q85,81 77,81 H59 Q51,81 51,73Z"/>
++    <path android:fillColor="#55D5B6" android:pathData="M52,36 H59 Q67,36 67,43 V58 Q67,66 59,66 H52Z"/>
++    <path android:strokeColor="#08243D" android:strokeWidth="3.6" android:strokeLineCap="round" android:pathData="M51,66 H59 Q67,66 67,58 V49"/>
++    <path android:strokeColor="#AFDDFF" android:strokeWidth="1.5" android:pathData="M51,66 H59 Q67,66 67,58 V49"/>
++    <path android:fillColor="#FFFFFF" android:pathData="M48.6,50 a2.4,2.4 0,1 0,4.8 0 a2.4,2.4 0,1 0,-4.8 0"/>
++</vector>
+diff --git a/src/main/res/values/interlay.xml b/src/main/res/values/interlay.xml
+new file mode 100644
+index 0000000..90d2c01
+--- /dev/null
++++ b/src/main/res/values/interlay.xml
+@@ -0,0 +1,3 @@
++<resources>
++    <string name="interlay_name" translatable="false">Interlay Connector</string>
++</resources>

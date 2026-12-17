@@ -21,6 +21,6 @@ Design/
 marketing/
 
 # Local Android builds and upstream checkout
-NearoDisplayAndroid/.gradle/
-NearoDisplayAndroid/local.properties
+InterlayConnectorAndroid/.gradle/
+InterlayConnectorAndroid/local.properties
 /kdeconnect-android/

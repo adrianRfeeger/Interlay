@@ -1,0 +1,980 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+index 7b1fc90..d554c7e 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -39,7 +39,7 @@ android {
+     namespace = "org.kde.kdeconnect_tp"
+     compileSdk = 37
+     defaultConfig {
+-        applicationId = "org.kde.kdeconnect_tp"
++        applicationId = "com.adrianfeeger.interlay.connector"
+         minSdk = 23 // https://apilevels.com/
+         targetSdk = 37
+         versionCode = 13706
+@@ -80,6 +80,15 @@ android {
+             keyAlias = "androiddebugkey"
+             keyPassword = "android"
+         }
++        val releaseStore = System.getenv("INTERLAY_ANDROID_KEYSTORE")
++        if (!releaseStore.isNullOrBlank()) {
++            create("release") {
++                storeFile = file(releaseStore)
++                storePassword = System.getenv("INTERLAY_ANDROID_STORE_PASSWORD")
++                keyAlias = System.getenv("INTERLAY_ANDROID_KEY_ALIAS")
++                keyPassword = System.getenv("INTERLAY_ANDROID_KEY_PASSWORD")
++            }
++        }
+     }
+     buildTypes {
+         getByName("debug") {
+@@ -92,6 +101,7 @@ android {
+         getByName("release") {
+             isMinifyEnabled = true
+             isShrinkResources = true
++            signingConfigs.findByName("release")?.let { signingConfig = it }
+         }
+     }
+     lint {
+diff --git a/src/debug/res/xml/shortcuts.xml b/src/debug/res/xml/shortcuts.xml
+index 03f389a..ff9b84d 100644
+--- a/src/debug/res/xml/shortcuts.xml
++++ b/src/debug/res/xml/shortcuts.xml
+@@ -11,7 +11,7 @@
+         android:shortcutShortLabel="@string/quit_app_shortcut">
+         <intent
+             android:action="android.intent.action.VIEW"
+-            android:targetPackage="org.kde.kdeconnect_tp.debug"
++            android:targetPackage="com.adrianfeeger.interlay.connector.debug"
+             android:targetClass="org.kde.kdeconnect.QuitActivity" />
+     </shortcut>
+ </shortcuts>
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/notifications/NotificationsPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/notifications/NotificationsPlugin.kt
+index 84162b6..37f84c8 100644
+--- a/src/main/java/org/kde/kdeconnect/plugins/notifications/NotificationsPlugin.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/notifications/NotificationsPlugin.kt
+@@ -212,7 +212,7 @@ class NotificationsPlugin : Plugin(), NotificationReceiver.NotificationListener
+             }
+         }
+ 
+-        if ("org.kde.kdeconnect_tp" == packageName || "org.kde.kdeconnect_tp.debug" == packageName) {
++        if (packageName == context.packageName || "org.kde.kdeconnect_tp" == packageName || "org.kde.kdeconnect_tp.debug" == packageName) {
+             // Don't send our own notifications
+             return
+         }
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/share/CompositeReceiveFileJob.kt b/src/main/java/org/kde/kdeconnect/plugins/share/CompositeReceiveFileJob.kt
+index 52421a5..95d9c1d 100644
+--- a/src/main/java/org/kde/kdeconnect/plugins/share/CompositeReceiveFileJob.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/share/CompositeReceiveFileJob.kt
+@@ -372,7 +372,7 @@ class CompositeReceiveFileJob(device: Device, onFinished: (ShareJob) -> Unit)
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+             // Nougat and later require "content://" uris instead of "file://" uris
+             val file = File(fileDocument.uri.path ?: "")
+-            val contentUri = FileProvider.getUriForFile(device.context, "org.kde.kdeconnect_tp.fileprovider", file)
++            val contentUri = FileProvider.getUriForFile(device.context, "${device.context.packageName}.fileprovider", file)
+             intent.setDataAndType(contentUri, mimeType)
+             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+         } else {
+diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
+index 96878d6..fefa16f 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
+@@ -243,8 +243,6 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
+                     when (device.pairStatus) {
+                         PairingHandler.PairState.Paired -> {
+                             if (device.isReachable) {
+-                                val pluginsWithButtons =
+-                                    device.loadedPlugins.values.flatMap { plugin -> plugin.getUiButtons() }
+                                 val pluginsNeedPermissions =
+                                     device.pluginsWithoutPermissions.values.filter { plugin ->
+                                         device.isPluginEnabled(plugin.pluginKey)
+@@ -254,8 +252,12 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
+                                         device.isPluginEnabled(plugin.pluginKey)
+                                     }
+                                 PluginsScreen(
+-                                    peerName = device.name,
+-                                    pluginsWithButtons = pluginsWithButtons,
++                                    deviceId = deviceId,
++                                    plugins = device.loadedPlugins.values.toList(),
++                                    configure = { key ->
++                                        startActivity(PluginSettingsActivity.createIntent(requireActivity(), deviceId, key))
++                                    },
++                                    runMenu = { it.onClick(requireActivity()) },
+                                     pluginsNeedPermissions = pluginsNeedPermissions,
+                                     pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
+                                     onButtonClick = { button -> button.onClick(requireActivity()) },
+diff --git a/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt b/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
+index 30a1278..e91dcbf 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
+@@ -135,7 +135,7 @@ class MainActivity : AppCompatActivity(), OnSharedPreferenceChangeListener {
+         // it can trigger a background fetch from the internet that will eventually update the preference
+         PreferenceManager.getDefaultSharedPreferences(this).registerOnSharedPreferenceChangeListener(this)
+         val deviceName = DeviceHelper.getDeviceName(this)
+-        mNavViewDeviceType?.setImageDrawable(DeviceHelper.deviceType.getIcon(this))
++        mNavViewDeviceType?.setImageResource(R.drawable.interlay_mark)
+         mNavViewDeviceName.text = deviceName
+         mNavigationView.setNavigationItemSelectedListener { menuItem: MenuItem ->
+             mCurrentMenuEntry = menuItem.itemId
+diff --git a/src/main/java/org/kde/kdeconnect/ui/PairingFragment.kt b/src/main/java/org/kde/kdeconnect/ui/PairingFragment.kt
+index 881987c..10361bd 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/PairingFragment.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/PairingFragment.kt
+@@ -89,7 +89,7 @@ class PairingFragment : BaseFragment<DevicesListBinding>() {
+ 
+     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+         super.onViewCreated(view, savedInstanceState)
+-        setActionBarText(getString(R.string.pairing_title))
++        setActionBarText(getString(R.string.devices))
+ 
+         activity?.addMenuProvider(menuProvider, viewLifecycleOwner, Lifecycle.State.RESUMED)
+ 
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErrorScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErrorScreen.kt
+index 24ed258..792a80c 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErrorScreen.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErrorScreen.kt
+@@ -6,21 +6,20 @@
+ 
+ package org.kde.kdeconnect.ui.compose.screen.device
+ 
+-import androidx.compose.foundation.Image
++import androidx.compose.foundation.layout.Column
++import androidx.compose.material3.Button
++import androidx.compose.material3.Text
++import org.kde.kdeconnect.ui.compose.InterlayBanner
+ import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.verticalScroll
+-import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.graphics.ColorFilter
+ import androidx.compose.ui.platform.LocalContext
+-import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.unit.dp
+ import org.kde.kdeconnect.ui.compose.KdeTheme
+@@ -52,24 +51,16 @@ private fun DeviceErrorScreenContent(
+         onRefresh = onRefresh,
+         modifier = Modifier.fillMaxSize()
+     ) {
+-        Row(
+-            modifier = Modifier
+-                .fillMaxSize()
+-                .verticalScroll(state = rememberScrollState())
+-                .padding(all = 16.dp),
+-            horizontalArrangement = Arrangement.Center,
+-            verticalAlignment = Alignment.CenterVertically
++        Column(
++            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
++            verticalArrangement = Arrangement.spacedBy(12.dp),
++            horizontalAlignment = Alignment.CenterHorizontally
+         ) {
+-            Image(
+-                painter = painterResource(id = R.drawable.ic_error_outline_48dp),
+-                contentDescription = null,
+-                colorFilter = ColorFilter.tint(color = MaterialTheme.colorScheme.onSurfaceVariant),
+-                modifier = Modifier.padding(end = 8.dp)
+-            )
+-            KdeBodyLargeText(
+-                text = message,
+-                modifier = Modifier.weight(1f)
+-            )
++            InterlayBanner(stringResource(R.string.devices))
++            KdeBodyLargeText(text = message)
++            Button(onClick = onRefresh, enabled = !isRefreshing) {
++                Text(stringResource(R.string.interlay_scan))
++            }
+         }
+     }
+ }
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePairingScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePairingScreen.kt
+index 6a047ed..017ae7e 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePairingScreen.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePairingScreen.kt
+@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.material3.Button
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+@@ -62,6 +64,7 @@ private fun DevicePairingScreenContent(
+     Column(
+         modifier = Modifier
+             .fillMaxWidth()
++            .verticalScroll(rememberScrollState())
+             .padding(all = 16.dp)
+     ) {
+         val finalPairMessage = pairMessage ?: when (pairStatus) {
+@@ -69,10 +72,7 @@ private fun DevicePairingScreenContent(
+             else -> stringResource(id = R.string.pair_requested)
+         }
+ 
+-        KdeTitleMediumText(
+-            text = finalPairMessage,
+-            modifier = Modifier.padding(bottom = 8.dp)
+-        )
++        org.kde.kdeconnect.ui.compose.InterlayBanner(finalPairMessage)
+ 
+         KdeBodyMediumText(
+             text = stringResource(id = R.string.pairing_explanation),
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
+index 9a09848..de85f83 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
+@@ -6,147 +6,208 @@
+ 
+ package org.kde.kdeconnect.ui.compose.screen.device
+ 
+-import androidx.compose.foundation.clickable
+-import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.background
+-import androidx.compose.foundation.shape.RoundedCornerShape
+-import androidx.compose.material3.CardDefaults
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.Spacer
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.selection.selectableGroup
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.verticalScroll
+-import androidx.compose.material3.Card
+-import androidx.compose.material3.ExperimentalMaterial3Api
+-import androidx.compose.material3.Icon
+-import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.Surface
+-import androidx.compose.material3.Text
+-import androidx.compose.runtime.Composable
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.platform.LocalContext
+-import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.compositeOver
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.Role
+-import androidx.compose.ui.semantics.heading
+-import androidx.compose.ui.semantics.role
+-import androidx.compose.ui.semantics.semantics
+-import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.unit.sp
+ import org.kde.kdeconnect.extensions.safeDrawingBottomPadding
+ import org.kde.kdeconnect.plugins.Plugin
+-import org.kde.kdeconnect.plugins.clipboard.ClipboardPlugin
+-import org.kde.kdeconnect.plugins.mpris.MprisPlugin
+-import org.kde.kdeconnect.plugins.ping.PingPlugin
+-import org.kde.kdeconnect.plugins.presenter.PresenterPlugin
+-import org.kde.kdeconnect.plugins.runcommand.RunCommandPlugin
+-import org.kde.kdeconnect.ui.compose.KdeTheme
+-import org.kde.kdeconnect.ui.compose.components.KdeThemePreviews
+ import org.kde.kdeconnect_tp.R
+ 
+-@Composable
+-fun PluginsScreen(
+-    peerName: String = "Interlay",
+-    pluginsWithButtons: List<Plugin.PluginUiButton>,
+-    pluginsNeedPermissions: List<Plugin>,
+-    pluginsNeedOptionalPermissions: List<Plugin>,
+-    onButtonClick: (Plugin.PluginUiButton) -> Unit,
+-    actionNeedPermissions: (plugin: Plugin) -> Unit,
+-    actionNeedOptionalPermissions: (plugin: Plugin) -> Unit,
+-) {
+-    PluginsScreenContent(
+-        peerName = peerName,
+-        pluginsWithButtons = pluginsWithButtons,
+-        pluginsNeedPermissions = pluginsNeedPermissions,
+-        pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
+-        onButtonClick = onButtonClick,
+-        actionNeedPermissions = actionNeedPermissions,
+-        actionNeedOptionalPermissions = actionNeedOptionalPermissions,
+-    )
++internal enum class Hub(val title: Int, val detail: Int, val icon: Int, val accent: Color) {
++    Screens(R.string.hub_screens, R.string.hub_screens_detail, R.drawable.ic_device_desktop_32dp, Color(0xFF2867CE)),
++    Comms(R.string.hub_comms, R.string.hub_comms_detail, R.drawable.ic_baseline_sms_24, Color(0xFF08756F)),
++    Drop(R.string.hub_drop, R.string.hub_drop_detail, R.drawable.share_plugin_action_24dp, Color(0xFF5552BC)),
++    Control(R.string.hub_control, R.string.hub_control_detail, R.drawable.ic_settings_24dp, Color(0xFF245887));
++
++    companion object {
++        // Plugin keys also identify the feature in the device settings store.
++        fun forKey(key: String) = when (key) {
++            "DisplayPlugin", "MirrorPlugin", "MousePadPlugin", "MouseReceiverPlugin",
++            "RemoteKeyboardPlugin", "RemoteKeyboardIMEPlugin", "DigitizerPlugin", "InputDevicesReceiverPlugin" -> Screens
++            "SMSPlugin", "ContactsPlugin", "NotificationsPlugin", "ReceiveNotificationsPlugin", "TelephonyPlugin" -> Comms
++            "SharePlugin", "ClipboardPlugin", "SftpPlugin" -> Drop
++            else -> Control
++        }
++    }
+ }
+ 
++private data class Action(val title: String, val icon: Int, val run: () -> Unit)
++
+ @Composable
+-private fun PluginsScreenContent(
+-    peerName: String = "Interlay",
+-    pluginsWithButtons: List<Plugin.PluginUiButton>,
++fun PluginsScreen(
++    deviceId: String,
++    plugins: List<Plugin>,
++    configure: (String?) -> Unit,
++    runMenu: (Plugin.PluginUiMenuEntry) -> Unit,
+     pluginsNeedPermissions: List<Plugin>,
+     pluginsNeedOptionalPermissions: List<Plugin>,
+     onButtonClick: (Plugin.PluginUiButton) -> Unit,
+-    actionNeedPermissions: (plugin: Plugin) -> Unit,
+-    actionNeedOptionalPermissions: (plugin: Plugin) -> Unit,
++    actionNeedPermissions: (Plugin) -> Unit,
++    actionNeedOptionalPermissions: (Plugin) -> Unit,
+ ) {
+-    val bottomPadding = safeDrawingBottomPadding().calculateBottomPadding()
+-
+-    Surface(modifier = Modifier.fillMaxSize()) {
+-        Column(
+-            modifier = Modifier
+-                .fillMaxSize()
+-                .verticalScroll(state = rememberScrollState())
+-                .padding(top = 16.dp, bottom = bottomPadding)
+-        ) {
+-            Column(Modifier.padding(horizontal = 16.dp)) {
+-                org.kde.kdeconnect.ui.compose.InterlayBanner(peerName)
++    var hub by rememberSaveable(deviceId) { mutableStateOf(Hub.Screens) }
++    val required = pluginsNeedPermissions.filter { Hub.forKey(it.pluginKey) == hub }
++    val optional = pluginsNeedOptionalPermissions.filter { Hub.forKey(it.pluginKey) == hub }
++    val active = plugins.filter { Hub.forKey(it.pluginKey) == hub }
++    val actions = active.flatMap { plugin ->
++        plugin.getUiButtons().map { button ->
++            val icon = when (plugin.pluginKey) {
++                "DisplayPlugin" -> R.drawable.ic_device_desktop_32dp
++                "MirrorPlugin" -> R.drawable.ic_phonelink_36dp
++                else -> button.iconRes
+             }
+-            val numColumns = LocalResources.current.getInteger(R.integer.plugins_columns)
+-
+-            PluginButtons(
+-                buttons = pluginsWithButtons,
+-                numColumns = numColumns,
+-                onButtonClick = onButtonClick
+-            )
+-            Spacer(modifier = Modifier.padding(vertical = 6.dp))
+-            if (pluginsNeedPermissions.isNotEmpty()) {
+-                PluginsWithoutPermissions(
+-                    title = stringResource(id = R.string.plugins_need_permission),
+-                    plugins = pluginsNeedPermissions,
+-                    action = actionNeedPermissions,
+-                )
+-                Spacer(modifier = Modifier.padding(vertical = 2.dp))
++            val name = when (plugin.pluginKey) {
++                "DisplayPlugin" -> stringResource(R.string.interlay_display)
++                "MirrorPlugin" -> stringResource(R.string.interlay_mirror)
++                "MprisPlugin" -> stringResource(R.string.interlay_media)
++                else -> button.name
+             }
+-            if (pluginsNeedOptionalPermissions.isNotEmpty()) {
+-                PluginsWithoutPermissions(
+-                    title = stringResource(id = R.string.plugins_need_optional_permission),
+-                    plugins = pluginsNeedOptionalPermissions,
+-                    action = actionNeedOptionalPermissions
+-                )
++            Action(name, icon) { onButtonClick(button) }
++        } + plugin.getUiMenuEntries().map { entry ->
++            val icon = when (plugin.pluginKey) {
++                "PingPlugin" -> R.drawable.ic_baseline_send_24
++                "FindRemoteDevicePlugin" -> R.drawable.ic_volume
++                "MirrorPlugin" -> R.drawable.ic_action_keyboard_24dp
++                "ClipboardPlugin" -> R.drawable.ic_baseline_content_paste_24
++                else -> hub.icon
+             }
++            Action(entry.name, icon) { runMenu(entry) }
+         }
+     }
+-}
+-
+-@Composable
+-private fun PluginButtons(
+-    buttons: List<Plugin.PluginUiButton>,
+-    numColumns: Int,
+-    onButtonClick: (Plugin.PluginUiButton) -> Unit
+-) {
+-    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+-        val buttonIter = buttons.iterator()
+-
+-        while (buttonIter.hasNext()) {
+-            Row(
+-                modifier = Modifier
+-                    .fillMaxWidth()
+-                    .padding(bottom = 8.dp),
+-                horizontalArrangement = Arrangement.spacedBy(8.dp)
++    Surface(Modifier.fillMaxSize()) {
++        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
++            val columns = if (maxWidth >= 600.dp) 2 else 1
++            Column(
++                Modifier.widthIn(max = 920.dp).fillMaxWidth().padding(horizontal = 16.dp),
++                verticalArrangement = Arrangement.spacedBy(12.dp)
+             ) {
+-                repeat(times = numColumns) {
+-                    if (buttonIter.hasNext()) {
+-                        val button = buttonIter.next()
+-
+-                        PluginButton(
+-                            button = button,
+-                            modifier = Modifier.weight(1f),
+-                            onClick = { onButtonClick(button) }
+-                        )
+-                    } else {
+-                        Spacer(modifier = Modifier.weight(1f))
++                Column(
++                    Modifier.padding(top = 8.dp).fillMaxWidth()
++                        .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(26.dp))
++                        .selectableGroup().padding(4.dp)
++                ) {
++                    Hub.entries.chunked(columns * 2).forEach { line ->
++                        Row {
++                            line.forEach { item ->
++                                val selected = item == hub
++                                Row(
++                                    Modifier.weight(1f).heightIn(min = 48.dp)
++                                        .background(if (selected) item.accent else Color.Transparent, CircleShape)
++                                        .selectable(selected, role = Role.Tab) { hub = item }
++                                        .padding(horizontal = 6.dp, vertical = 8.dp),
++                                    horizontalArrangement = Arrangement.Center,
++                                    verticalAlignment = Alignment.CenterVertically
++                                ) {
++                                    val ink = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
++                                    Icon(painterResource(item.icon), null, Modifier.size(18.dp), tint = ink)
++                                    Spacer(Modifier.width(6.dp))
++                                    Text(stringResource(item.title), color = ink, style = MaterialTheme.typography.labelLarge,
++                                        modifier = Modifier.weight(1f, fill = false))
++                                    if (pluginsNeedPermissions.any { Hub.forKey(it.pluginKey) == item }) {
++                                        Box(Modifier.padding(start = 4.dp).size(7.dp).background(Color(0xFFFFAC53), CircleShape))
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
++                key(deviceId, hub) {
++                    Column(
++                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(safeDrawingBottomPadding()),
++                        verticalArrangement = Arrangement.spacedBy(12.dp)
++                    ) {
++                        Row(
++                            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF101F40),
++                                hub.accent.copy(alpha = 0.34f).compositeOver(Color(0xFF063C43)))), RoundedCornerShape(24.dp))
++                                .padding(20.dp),
++                            verticalAlignment = Alignment.CenterVertically
++                        ) {
++                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
++                                Row(verticalAlignment = Alignment.CenterVertically) {
++                                    Box(Modifier.size(8.dp).background(Color(0xFF56EAC0), CircleShape))
++                                    Text(stringResource(R.string.interlay_online), Modifier.padding(start = 7.dp),
++                                        color = Color(0xFF92F5DC), style = MaterialTheme.typography.labelLarge)
++                                }
++                                Text(stringResource(hub.title), color = Color.White, style = MaterialTheme.typography.headlineSmall,
++                                    fontWeight = FontWeight.SemiBold)
++                                Text(stringResource(hub.detail), color = Color(0xFFD3E5FA), style = MaterialTheme.typography.bodyMedium)
++                            }
++                            if (columns == 2) {
++                                androidx.compose.foundation.Image(painterResource(R.drawable.interlay_mark), null, Modifier.size(128.dp))
++                            }
++                        }
++                        actions.chunked(columns).forEach { row ->
++                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
++                                row.forEach { action ->
++                                    Surface(
++                                        onClick = action.run, modifier = Modifier.weight(1f).fillMaxHeight(),
++                                        shape = RoundedCornerShape(20.dp),
++                                        color = hub.accent.copy(alpha = 0.11f).compositeOver(MaterialTheme.colorScheme.surface)
++                                    ) {
++                                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
++                                            Icon(painterResource(action.icon), null, Modifier.size(44.dp)
++                                                .background(hub.accent, RoundedCornerShape(14.dp)).padding(10.dp), tint = Color.White)
++                                            Text(action.title, Modifier.weight(1f).padding(horizontal = 14.dp),
++                                                style = MaterialTheme.typography.titleMedium)
++                                            Icon(painterResource(R.drawable.ic_arrow_forward_black_24dp), null, Modifier.size(18.dp))
++                                        }
++                                    }
++                                }
++                            }
++                        }
++                        if (required.isNotEmpty()) {
++                            AccessList(R.string.interlay_setup, required, actionNeedPermissions)
++                        }
++                        if (optional.isNotEmpty()) {
++                            AccessList(R.string.interlay_optional, optional, actionNeedOptionalPermissions)
++                        }
++                        val features = active.filter { it.hasSettings || hub == Hub.Comms }
++                        if (features.isNotEmpty()) {
++                            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp))) {
++                                features.forEach { plugin ->
++                                    ListItem(
++                                        modifier = if (plugin.hasSettings) Modifier.clickable(role = Role.Button) {
++                                            configure(plugin.pluginKey)
++                                        } else Modifier,
++                                        headlineContent = { Text(plugin.displayName, fontWeight = FontWeight.SemiBold) },
++                                        supportingContent = { Text(plugin.description) },
++                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
++                                        trailingContent = {
++                                            if (plugin.hasSettings) {
++                                                Icon(painterResource(R.drawable.ic_settings_24dp), null)
++                                            } else if (plugin !in optional) {
++                                                Text(stringResource(R.string.interlay_active), style = MaterialTheme.typography.labelMedium)
++                                            }
++                                        }
++                                    )
++                                }
++                            }
++                        } else if (actions.isEmpty() && required.isEmpty() && optional.isEmpty()) {
++                            Text(stringResource(R.string.interlay_empty), Modifier.padding(12.dp))
++                        }
++                        OutlinedButton(onClick = { configure(null) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
++                            Text(stringResource(R.string.device_menu_plugins))
++                        }
++                        Spacer(Modifier.height(6.dp))
+                     }
+                 }
+             }
+@@ -154,88 +215,15 @@ private fun PluginButtons(
+     }
+ }
+ 
+-@OptIn(ExperimentalMaterial3Api::class)
+-@Composable
+-private fun PluginButton(
+-    button: Plugin.PluginUiButton,
+-    modifier: Modifier,
+-    onClick: () -> Unit
+-) {
+-    Card(
+-        shape = RoundedCornerShape(22.dp),
+-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+-        modifier = modifier.semantics { role = Role.Button },
+-        onClick = onClick
+-    ) {
+-        Column(
+-            verticalArrangement = Arrangement.spacedBy(10.dp),
+-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+-        ) {
+-            Icon(
+-                painter = painterResource(id = button.iconRes),
+-                modifier = Modifier.size(42.dp)
+-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f), RoundedCornerShape(14.dp))
+-                    .padding(9.dp),
+-                tint = MaterialTheme.colorScheme.primary,
+-                contentDescription = null
+-            )
+-            Text(
+-                text = button.name,
+-                maxLines = 2,
+-                minLines = 2,
+-                fontSize = 16.sp,
+-                overflow = TextOverflow.Ellipsis
+-            )
+-        }
+-    }
+-}
+-
+ @Composable
+-private fun PluginsWithoutPermissions(
+-    title: String,
+-    plugins: Collection<Plugin>,
+-    action: (plugin: Plugin) -> Unit
+-) {
+-    Text(
+-        text = title,
+-        modifier = Modifier
+-            .padding(horizontal = 16.dp, vertical = 6.dp)
+-            .semantics { heading() }
+-    )
++private fun AccessList(title: Int, plugins: List<Plugin>, request: (Plugin) -> Unit) {
++    Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+     plugins.forEach { plugin ->
+-        Text(
+-            text = plugin.displayName,
+-            modifier = Modifier
+-                .fillMaxWidth()
+-                .clickable { action(plugin) }
+-                .padding(start = 28.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+-                .semantics { role = Role.Button }
+-        )
+-    }
+-}
+-
+-@KdeThemePreviews
+-@Composable
+-private fun PluginsScreenPreview() {
+-    KdeTheme(context = LocalContext.current) {
+-        val mprisPlugin = MprisPlugin().also { it.setContext(LocalContext.current, null) }
+-        val runCommandPlugin = RunCommandPlugin().also { it.setContext(LocalContext.current, null) }
+-        val presenterPlugin = PresenterPlugin().also { it.setContext(LocalContext.current, null) }
+-        val pingPlugin = PingPlugin().also { it.setContext(LocalContext.current, null) }
+-        val clipboardPlugin = ClipboardPlugin().also { it.setContext(LocalContext.current, null) }
+-
+-        val pluginsWithButtons = listOf(pingPlugin, mprisPlugin, presenterPlugin, runCommandPlugin)
+-        val pluginsWithoutPermissions = listOf(clipboardPlugin, presenterPlugin)
+-        val pluginsWithoutOptionalPermissions = listOf(mprisPlugin, presenterPlugin)
+-
+-        PluginsScreenContent(
+-            pluginsWithButtons = pluginsWithButtons.flatMap { plugin -> plugin.getUiButtons() },
+-            pluginsNeedPermissions = pluginsWithoutPermissions,
+-            pluginsNeedOptionalPermissions = pluginsWithoutOptionalPermissions,
+-            onButtonClick = { /* Do nothing */ },
+-            actionNeedPermissions = { /* Do nothing */ },
+-            actionNeedOptionalPermissions = { /* Do nothing */ },
+-        )
++        Surface(onClick = { request(plugin) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
++            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
++                Text(plugin.displayName, Modifier.weight(1f))
++                Icon(painterResource(R.drawable.ic_arrow_forward_black_24dp), null, Modifier.size(18.dp))
++            }
++        }
+     }
+ }
+diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
+index 88ac4a8..c91b06f 100644
+--- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
+@@ -11,15 +11,12 @@ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+-import androidx.compose.foundation.layout.defaultMinSize
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+-import androidx.compose.foundation.layout.wrapContentHeight
+-import androidx.compose.foundation.layout.wrapContentSize
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.LazyListState
+ import androidx.compose.foundation.lazy.itemsIndexed
+@@ -40,13 +37,17 @@ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.res.vectorResource
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.unit.sp
+ import org.kde.kdeconnect.extensions.safeDrawingBottomPadding
+ import org.kde.kdeconnect.ui.compose.KdeTheme
+-import org.kde.kdeconnect.ui.compose.components.KdeBodyLargeText
+ import org.kde.kdeconnect.ui.compose.components.KdeBodyMediumText
+ import org.kde.kdeconnect.ui.compose.components.KdeBodySmallText
+-import org.kde.kdeconnect.ui.compose.components.KdeCard
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Icon
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.foundation.background
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.ui.res.painterResource
+ import org.kde.kdeconnect.ui.compose.components.KdeThemePreviews
+ import org.kde.kdeconnect.ui.compose.components.SectionHeader
+ import org.kde.kdeconnect.ui.compose.model.device.DeviceUiModel
+@@ -99,7 +100,7 @@ private fun PairingScreenContent(
+             contentPadding = safeDrawingBottomPadding(),
+             state = lazyListState
+         ) {
+-            item { org.kde.kdeconnect.ui.compose.InterlayBanner(stringResource(R.string.devices)) }
++            item { org.kde.kdeconnect.ui.compose.InterlayBanner(stringResource(R.string.interlay_choose)) }
+             // Explanations
+             item {
+                 PairingExplanations(
+@@ -112,7 +113,14 @@ private fun PairingScreenContent(
+ 
+             // Connected devices
+             item {
+-                SectionHeader(title = stringResource(id = R.string.category_connected_devices))
++                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
++                    Column(Modifier.weight(1f)) {
++                        SectionHeader(title = stringResource(id = R.string.category_connected_devices))
++                    }
++                    TextButton(onClick = onRefresh, enabled = !uiState.isRefreshing) {
++                        Text(stringResource(R.string.interlay_scan))
++                    }
++                }
+             }
+             if (uiState.connected.isEmpty()) {
+                 item {
+@@ -207,7 +215,7 @@ private fun PairingExplanations(
+ 
+         if (someDevicesReachable || uiState.isWifiAvailable) {
+             if (uiState.isTrustedNetwork) {
+-                PairingExplanationRow(text = stringResource(R.string.pairing_description))
++                PairingExplanationRow(text = stringResource(R.string.interlay_discovery))
+             } else {
+                 PairingExplanationRow(
+                     text = stringResource(R.string.on_non_trusted_message),
+@@ -274,50 +282,29 @@ private fun CardContent(
+     device: DeviceUiModel,
+     onClick: (String) -> Unit
+ ) {
+-    KdeCard(
+-        modifier = Modifier.fillMaxWidth(),
+-        content = {
+-            PairingScreenCardContent(device = device)
+-        },
+-        onClick = { onClick(device.id) }
+-    )
+-}
+-
+-@Composable
+-private fun PairingScreenCardContent(device: DeviceUiModel) {
+-    Row(
+-        modifier = Modifier
+-            .wrapContentSize()
+-            .defaultMinSize(minHeight = 48.dp)
+-            .padding(all = 32.dp),
+-        verticalAlignment = Alignment.CenterVertically
++    Surface(
++        onClick = { onClick(device.id) },
++        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
++        color = MaterialTheme.colorScheme.surfaceContainer,
++        shape = RoundedCornerShape(20.dp)
+     ) {
+-        if (device.icon > 0) {
+-            Image(
+-                imageVector = ImageVector.vectorResource(id = device.icon),
+-                contentDescription = null,
+-                colorFilter = ColorFilter.tint(color = MaterialTheme.colorScheme.onSurfaceVariant),
+-                modifier = Modifier
+-                    .padding(start = 12.dp)
+-                    .size(32.dp)
+-                    .wrapContentHeight()
+-            )
+-        }
+-        Column(
+-            modifier = Modifier.padding(start = 8.dp)
+-        ) {
+-            KdeBodyLargeText(
+-                text = device.name,
+-                fontSize = 18.sp,
+-            )
+-            if (device.summaryRes > 0) {
+-                KdeBodySmallText(
+-                    text = stringResource(id = device.summaryRes),
+-                    color = Color(0xFFCC2222),
+-                    fontSize = 14.sp,
+-                    maxLines = 1,
++        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
++            if (device.icon > 0) {
++                Icon(
++                    imageVector = ImageVector.vectorResource(device.icon),
++                    contentDescription = null,
++                    tint = Color.White,
++                    modifier = Modifier.size(46.dp).background(Color(0xFF225CB7), RoundedCornerShape(15.dp)).padding(10.dp)
+                 )
+             }
++            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
++                Text(device.name, style = MaterialTheme.typography.titleMedium)
++                if (device.summaryRes > 0) {
++                    Text(stringResource(device.summaryRes), color = MaterialTheme.colorScheme.error,
++                        style = MaterialTheme.typography.bodyMedium)
++                }
++            }
++            Icon(painterResource(R.drawable.ic_arrow_forward_black_24dp), null, Modifier.size(20.dp))
+         }
+     }
+ }
+diff --git a/src/main/res/layout-w820dp/activity_main.xml b/src/main/res/layout-w820dp/activity_main.xml
+index b673f43..0ca6a45 100644
+--- a/src/main/res/layout-w820dp/activity_main.xml
++++ b/src/main/res/layout-w820dp/activity_main.xml
+@@ -7,7 +7,7 @@
+ 
+     <com.google.android.material.navigation.NavigationView
+         android:id="@+id/navigation_drawer"
+-        android:layout_width="wrap_content"
++        android:layout_width="232dp"
+         android:layout_height="match_parent"
+         android:layout_gravity="start"
+         app:headerLayout="@layout/nav_header" />
+diff --git a/src/main/res/layout/nav_header.xml b/src/main/res/layout/nav_header.xml
+index bc1a7db..e2f7886 100644
+--- a/src/main/res/layout/nav_header.xml
++++ b/src/main/res/layout/nav_header.xml
+@@ -14,19 +14,21 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <LinearLayout
+         android:layout_width="match_parent"
+         android:layout_height="match_parent"
++        android:background="@drawable/interlay_sky"
++        android:gravity="center_vertical"
+         android:orientation="horizontal"
+-        android:paddingStart="@dimen/nav_header_horizontal_margin"
+-        android:paddingLeft="@dimen/nav_header_horizontal_margin"
++        android:paddingStart="8dp"
++        android:paddingLeft="8dp"
+         android:paddingTop="@dimen/activity_vertical_margin"
+-        android:paddingEnd="@dimen/nav_header_horizontal_margin"
+-        android:paddingRight="@dimen/nav_header_horizontal_margin"
++        android:paddingEnd="8dp"
++        android:paddingRight="8dp"
+         android:paddingBottom="@dimen/activity_vertical_margin">
+ 
+         <ImageView
+             android:id="@+id/device_type"
+-            android:layout_width="52dp"
+-            android:layout_height="52dp"
+-            android:layout_gravity="top"
++            android:layout_width="58dp"
++            android:layout_height="58dp"
++            android:layout_gravity="center_vertical"
+             android:paddingTop="@dimen/nav_header_vertical_spacing"
+             android:paddingBottom="4dp"
+             android:importantForAccessibility="no"
+@@ -42,15 +44,16 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+                 android:id="@+id/kdeconnect_label"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:text="@string/kde_connect"
+-                android:textAppearance="?attr/textAppearanceHeadline6" />
++                android:text="@string/interlay_name"
++                android:textColor="#FFFFFF"
++                android:textAppearance="?attr/textAppearanceTitleSmall" />
+ 
+             <TextView
+                 android:id="@+id/device_name"
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
+                 android:textAppearance="?attr/textAppearanceBody2"
+-                android:textColor="@color/material_on_surface_emphasis_medium"
++                android:textColor="#ABDBEB"
+                 tools:text="My device" />
+         </LinearLayout>
+     </LinearLayout>
+diff --git a/src/main/res/values/interlay.xml b/src/main/res/values/interlay.xml
+index 90d2c01..26d9b15 100644
+--- a/src/main/res/values/interlay.xml
++++ b/src/main/res/values/interlay.xml
+@@ -1,3 +1,22 @@
+ <resources>
+     <string name="interlay_name" translatable="false">Interlay Connector</string>
++    <string name="hub_screens">Screens &amp; Input</string>
++    <string name="hub_comms">Comms</string>
++    <string name="hub_drop">Drop &amp; Photos</string>
++    <string name="hub_control">Control</string>
++    <string name="hub_screens_detail">Extend your desktop, mirror Android or use this device as a trackpad.</string>
++    <string name="hub_comms_detail">Choose which messages, calls and alerts you share with your computer.</string>
++    <string name="hub_drop_detail">Send photos, files and clipboard text to your computer.</string>
++    <string name="hub_control_detail">Control playback, run commands and manage this connection.</string>
++    <string name="interlay_online">Connected</string>
++    <string name="interlay_active">Enabled</string>
++    <string name="interlay_setup">Set up access</string>
++    <string name="interlay_optional">Optional access</string>
++    <string name="interlay_scan">Look again</string>
++    <string name="interlay_choose">Choose a device</string>
++    <string name="interlay_empty">No actions enabled here. Open Manage features to see what this device supports.</string>
++    <string name="interlay_discovery">Open Interlay on your Mac and connect both devices to the same network.</string>
++    <string name="interlay_display">Extend Mac display</string>
++    <string name="interlay_mirror">Mirror Android</string>
++    <string name="interlay_media">Media controls</string>
+ </resources>
+diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
+index 2197007..984844e 100644
+--- a/src/main/res/values/strings.xml
++++ b/src/main/res/values/strings.xml
+@@ -18,7 +18,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <string name="foreground_notification_no_devices">Not connected to any device</string>
+     <string name="foreground_notification_devices">Connected to: %s</string>
+     <string name="foreground_notification_send_clipboard">Send Clipboard</string>
+-    <string name="pref_plugin_telephony">Telephony notifier</string>
++    <string name="pref_plugin_telephony">Calls</string>
+     <string name="pref_plugin_telephony_desc">Send notifications for incoming calls</string>
+     <string name="pref_plugin_battery">Battery report</string>
+     <string name="pref_plugin_battery_desc">Periodically report battery status</string>
+@@ -46,11 +46,11 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <string name="pref_plugin_mpris_desc">Provides a remote control for your media player</string>
+     <string name="pref_plugin_runcommand">Run Command</string>
+     <string name="pref_plugin_runcommand_desc">Trigger remote commands from your phone or tablet</string>
+-    <string name="pref_plugin_contacts">Contacts Synchronizer</string>
++    <string name="pref_plugin_contacts">Contacts</string>
+     <string name="pref_plugin_contacts_desc">Allow synchronizing the device\'s contacts book</string>
+     <string name="pref_plugin_ping">Ping</string>
+     <string name="pref_plugin_ping_desc">Send and receive pings</string>
+-    <string name="pref_plugin_notifications">Notification sync</string>
++    <string name="pref_plugin_notifications">Alerts</string>
+     <string name="pref_plugin_notifications_desc">Access your notifications from other devices</string>
+     <string name="pref_plugin_receive_notifications">Receive notifications</string>
+     <string name="pref_plugin_receive_notifications_desc">Receive notifications from the other device and display them on Android</string>
+@@ -195,7 +195,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <string name="category_connected_devices">Connected devices</string>
+     <string name="category_not_paired_devices">Available devices</string>
+     <string name="category_remembered_devices">Remembered devices</string>
+-    <string name="device_menu_plugins">Plugin settings</string>
++    <string name="device_menu_plugins">Manage features</string>
+     <string name="device_menu_unpair">Unpair</string>
+     <string name="pair_new_device">Pair new device</string>
+     <string name="cancel_pairing">Cancel pairing</string>
+@@ -380,7 +380,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <string name="no_wifi">You\'re not connected to a Wi-Fi network, so you may not be able to see any devices. Click here to enable Wi-Fi.</string>
+     <string name="on_non_trusted_message">Not on a trusted network: autodiscovery is disabled.</string>
+     <string name="no_file_browser">There are no file browsers installed.</string>
+-    <string name="pref_plugin_telepathy">Send SMS</string>
++    <string name="pref_plugin_telepathy">Messages</string>
+     <string name="pref_plugin_telepathy_desc">Send text messages from your desktop</string>
+     <string name="pref_plugin_telepathy_mms">Send MMS</string>
+     <string name="findmyphone_title">Find my phone</string>
+diff --git a/src/main/res/xml/fileprovider_paths.xml b/src/main/res/xml/fileprovider_paths.xml
+index 62f0b5f..07a09fa 100644
+--- a/src/main/res/xml/fileprovider_paths.xml
++++ b/src/main/res/xml/fileprovider_paths.xml
+@@ -10,5 +10,5 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
+     <external-path
+         name="external_files"
+         path="." />
+-    <external-path name="images" path="Android/data/org.kde.kdeconnect_tp/files/Pictures" />
++    <external-files-path name="images" path="Pictures" />
+ </paths>
+diff --git a/src/test/java/org/kde/kdeconnect/InterlayHubTest.kt b/src/test/java/org/kde/kdeconnect/InterlayHubTest.kt
+new file mode 100644
+index 0000000..7f25ba8
+--- /dev/null
++++ b/src/test/java/org/kde/kdeconnect/InterlayHubTest.kt
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++import org.kde.kdeconnect.ui.compose.screen.device.Hub
++import org.kde.kdeconnect.plugins.Plugin
++import org.kde.kdeconnect.plugins.display.DisplayPlugin
++import org.kde.kdeconnect.plugins.display.MirrorPlugin
++import org.kde.kdeconnect.plugins.telephony.TelephonyPlugin
++import org.kde.kdeconnect.plugins.share.SharePlugin
++import org.kde.kdeconnect.plugins.mpris.MprisPlugin
++
++class InterlayHubTest {
++    @Test fun featurePlacement() {
++        assertEquals(Hub.Screens, Hub.forKey(Plugin.getPluginKey(DisplayPlugin::class.java)))
++        assertEquals(Hub.Screens, Hub.forKey(Plugin.getPluginKey(MirrorPlugin::class.java)))
++        assertEquals(Hub.Comms, Hub.forKey(Plugin.getPluginKey(TelephonyPlugin::class.java)))
++        assertEquals(Hub.Drop, Hub.forKey(Plugin.getPluginKey(SharePlugin::class.java)))
++        assertEquals(Hub.Control, Hub.forKey(Plugin.getPluginKey(MprisPlugin::class.java)))
++    }
++
++    @Test fun futureActionsRemainReachable() {
++        assertEquals(Hub.Control, Hub.forKey("NewPlugin"))
++    }
++}

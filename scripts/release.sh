@@ -20,9 +20,9 @@ DIST="$ROOT/dist"
 BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 
-VERSION=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Release -showBuildSettings 2>/dev/null \
+VERSION=$(xcodebuild -project Interlay.xcodeproj -target Interlay -configuration Release -showBuildSettings 2>/dev/null \
   | awk -F' = ' '/ MARKETING_VERSION = / { print $2 }')
-MIN_MACOS=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Release -showBuildSettings 2>/dev/null \
+MIN_MACOS=$(xcodebuild -project Interlay.xcodeproj -target Interlay -configuration Release -showBuildSettings 2>/dev/null \
   | awk -F' = ' '/ MACOSX_DEPLOYMENT_TARGET = / { print $2 }')
 [[ -n "$VERSION" ]] || { echo "Could not read MARKETING_VERSION" >&2; exit 1; }
 
@@ -36,14 +36,14 @@ if [[ ${1:-} == --beta ]]; then
 fi
 
 # Only local previews and beta packages may use an ad-hoc signature.
-identity=${NEARO_SIGNING_IDENTITY:--}
-if [[ ${1:-} == --publish || ${NEARO_REQUIRE_SIGNING:-0} == 1 ]]; then
-  [[ "$identity" != - ]] || { print -u2 "A stable release needs NEARO_SIGNING_IDENTITY (see docs/signing.md)."; exit 1; }
+identity=${INTERLAY_SIGNING_IDENTITY:--}
+if [[ ${1:-} == --publish || ${INTERLAY_REQUIRE_SIGNING:-0} == 1 ]]; then
+  [[ "$identity" != - ]] || { print -u2 "A stable release needs INTERLAY_SIGNING_IDENTITY (see docs/signing.md)."; exit 1; }
 fi
 source "$ROOT/scripts/sign-app.sh"
 sign_args=(--sign "$identity")
-if [[ -n ${NEARO_SIGNING_KEYCHAIN:-} ]]; then
-  sign_args+=(--keychain "$NEARO_SIGNING_KEYCHAIN")
+if [[ -n ${INTERLAY_SIGNING_KEYCHAIN:-} ]]; then
+  sign_args+=(--keychain "$INTERLAY_SIGNING_KEYCHAIN")
 fi
 
 mkdir -p "$DIST"
@@ -66,7 +66,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
   derived="$BUILD/$arch"
   echo "\n==> Building $label ($arch)"
 
-  xcodebuild -project Nearo.xcodeproj -scheme Nearo -configuration Release \
+  xcodebuild -project Interlay.xcodeproj -scheme Interlay -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath "$derived" \
     ARCHS="$arch" ONLY_ACTIVE_ARCH=NO \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
@@ -74,7 +74,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
     "${build_settings[@]}" build -quiet
 
   app="$derived/Build/Products/Release/Interlay.app"
-  helper="$app/Contents/Helpers/nearo"
+  helper="$app/Contents/Helpers/interlay"
   [[ -x "$helper" ]] && lipo "$helper" -verify_arch "$arch" || { print -u2 "Missing $arch status helper"; exit 1; }
 
   # Fix framework symlinks if present
@@ -88,7 +88,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
     cd "$ROOT"
   fi
 
-  sign_nearo_app "$app" "$ROOT" "${sign_args[@]}"
+  sign_interlay_app "$app" "$ROOT" "${sign_args[@]}"
 
   # The updater downloads the zip; people download the disk image.
   zip="$DIST/Interlay-$VERSION-$label.zip"
@@ -121,7 +121,7 @@ if [[ "${1:-}" == "--publish" ]]; then
   body="$BUILD/body.md"
   {
     cat "$notes"
-    print -- "\n<!-- nearo:install -->\n\n---\n"
+    print -- "\n<!-- interlay:install -->\n\n---\n"
     print -- "### ⬇️ Install\n"
     print -- "**Download the disk image for your Mac:**"
     print -- "- Apple Silicon (M1/M2/M3/M4): \`Interlay-AppleSilicon.dmg\`"

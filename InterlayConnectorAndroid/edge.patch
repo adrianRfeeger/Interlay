@@ -1,0 +1,274 @@
+diff --git a/src/main/java/org/kde/kdeconnect/KdeConnectAccessibilityService.kt b/src/main/java/org/kde/kdeconnect/KdeConnectAccessibilityService.kt
+index 6b5335f..017e9d8 100644
+--- a/src/main/java/org/kde/kdeconnect/KdeConnectAccessibilityService.kt
++++ b/src/main/java/org/kde/kdeconnect/KdeConnectAccessibilityService.kt
+@@ -48,7 +48,7 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
+         LayoutParams.WRAP_CONTENT,
+         LayoutParams.WRAP_CONTENT,
+         LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+-        LayoutParams.FLAG_DISMISS_KEYGUARD or LayoutParams.FLAG_NOT_FOCUSABLE
++        LayoutParams.FLAG_NOT_FOCUSABLE
+                 or LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_FULLSCREEN
+                 or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+         PixelFormat.TRANSLUCENT
+@@ -112,7 +112,20 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
+ 
+     override fun onConfigurationChanged(newConfig: Configuration) {
+         super.onConfigurationChanged(newConfig)
++        val oldWidth = screenWidth
++        val oldHeight = screenHeight
+         updateScreenBounds()
++        // Wake can rotate the display after the entry packet has positioned the cursor.
++        if (oldWidth != screenWidth || oldHeight != screenHeight) {
++            val newX = resizedPointerX(x, oldWidth, screenWidth)
++            val newY = resizedCoordinate(y, oldHeight, screenHeight)
++            if (cursorView?.visibility == View.VISIBLE) {
++                moveView(newX - x, newY - y)
++            } else {
++                x = newX
++                y = newY
++            }
++        }
+     }
+ 
+     private fun updateScreenBounds() {
+@@ -169,6 +182,17 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
+         return true
+     }
+ 
++    fun enterFromEdge(left: Boolean, fraction: Double) {
++        val inset = maxOf(cursorHalfWidth + 1, (32 * resources.displayMetrics.density).toInt())
++            .coerceAtMost(screenWidth / 2)
++        setPos(if (left) inset else screenWidth - inset, (fraction * screenHeight).toInt())
++    }
++
++    fun returnFraction(left: Boolean, dx: Int): Double? {
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isSwiping()) return null
++        return edgeReturnHeight(left, dx, x, y, screenWidth, screenHeight)
++    }
++
+     fun setPos(x2: Int, y2: Int): Boolean {
+         return move(x2 - x, y2 - y)
+     }
+@@ -184,7 +208,7 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
+ 
+     @RequiresApi(api = Build.VERSION_CODES.N)
+     fun click(x: Int, y: Int): Boolean {
+-        return dispatchGesture(createClick(x, y, 1 /*ms*/), null, null)
++        return dispatchGesture(createClick(x, y, 50 /*ms*/), null, null)
+     }
+ 
+     @RequiresApi(api = Build.VERSION_CODES.N)
+@@ -315,3 +339,22 @@ open class KdeConnectAccessibilityService : AccessibilityService() {
+         }
+     }
+ }
++
++internal fun edgeReturnHeight(left: Boolean, dx: Int, x: Int, y: Int, width: Int, height: Int): Double? {
++    if (height <= 0 || width <= 0 || y !in 0..height) return null
++    val crossing = if (left) dx < 0 && x == 0 else dx > 0 && x == width
++    return if (crossing) y.toDouble() / height else null
++}
++
++internal fun resizedCoordinate(value: Int, oldSize: Int, newSize: Int): Int {
++    if (oldSize <= 0 || newSize <= 0) return 0
++    return (value.coerceIn(0, oldSize).toLong() * newSize / oldSize).toInt()
++}
++
++// Preserve the distance travelled from the nearest edge across a wake rotation.
++internal fun resizedPointerX(value: Int, oldWidth: Int, newWidth: Int): Int {
++    if (oldWidth <= 0 || newWidth <= 0) return 0
++    val fromLeft = value <= oldWidth / 2
++    val distance = (if (fromLeft) value else oldWidth - value).coerceIn(0, newWidth / 2)
++    return if (fromLeft) distance else newWidth - distance
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
+index 9a9e83f..5f6a2ce 100644
+--- a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
+@@ -7,6 +7,9 @@ package org.kde.kdeconnect.plugins.mousereceiver
+ 
+ import android.accessibilityservice.AccessibilityService
+ import android.os.Build
++import android.os.SystemClock
++import android.os.PowerManager
++import android.content.Context
+ import android.provider.Settings
+ import androidx.annotation.RequiresApi
+ import androidx.fragment.app.DialogFragment
+@@ -37,11 +40,73 @@ class MouseReceiverPlugin : Plugin() {
+             .setReloadPluginsOnResult(true)
+             .create()
+ 
++    private var edgeSession: String? = null
++    private var fromLeft = false
++    private var entry: EdgeEntry? = null
++
++    private val power by lazy { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
++    private var screen: PowerManager.WakeLock? = null
++
++    // The accessibility overlay has no Activity to own a screen-on flag.
++    // A lost connection must never leave the screen on indefinitely.
++    @Suppress("DEPRECATION")
++    private fun wakeScreen() {
++        releaseScreen()
++        val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP
++        val wake = power.newWakeLock(flags, "Interlay:PointerEntry")
++        try {
++            wake.acquire(3000L)
++            screen = power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "Interlay:PointerSession").apply {
++                setReferenceCounted(false)
++                acquire(35000L)
++            }
++        } catch (_: SecurityException) {
++            // Some Android builds restrict wake-up. Allow manual wake instead.
++        } finally {
++            if (wake.isHeld) wake.release()
++        }
++    }
++
++    private fun releaseScreen() {
++        screen?.let { if (it.isHeld) it.release() }
++        screen = null
++    }
++
++    private fun endSession() {
++        edgeSession = null
++        entry = null
++        releaseScreen()
++    }
++
++    override fun onDestroy() {
++        endSession()
++        super.onDestroy()
++    }
++
+     override fun onPacketReceived(np: NetworkPacket): Boolean {
+         if (getMousePadPacketType(np) != MousePadPacketType.Mouse) {
+             return false // This packet will be handled by the remotekeyboard instead, silently ignore
+         }
+ 
++        val session = np.getString("interlayEdgeSession")
++        if (session.isNotEmpty()) {
++            if (np.has("interlayEnterLeft")) {
++                val fraction = np.getDouble("interlayHeight", -1.0)
++                if (fraction !in 0.0..1.0) return false
++                wakeScreen()
++                edgeSession = session
++                fromLeft = np.getBoolean("interlayEnterLeft", false)
++                entry = EdgeEntry(fromLeft, SystemClock.uptimeMillis())
++                KdeConnectAccessibilityService.instance?.enterFromEdge(fromLeft, fraction)
++                return true
++            }
++            if (session != edgeSession) return true
++            if (np.getBoolean("interlayKeepAwake", false)) {
++                if (power.isInteractive) screen?.acquire(35000L) else releaseScreen()
++                return true
++            }
++        }
++
+         val dx = np.getDouble("dx", 0.toDouble()).let { if (it < 0) floor(it) else ceil(it) }.toInt()
+         val dy = np.getDouble("dy", 0.toDouble()).let { if (it < 0) floor(it) else ceil(it) }.toInt()
+         val x = np.getInt("x", 0)
+@@ -98,13 +163,27 @@ class MouseReceiverPlugin : Plugin() {
+                 KdeConnectAccessibilityService.instance?.scroll(dx, dy) // dx is always 0
+             }
+             dx != 0 || dy != 0 -> {
+-                KdeConnectAccessibilityService.instance?.move(dx, dy)
++                val service = KdeConnectAccessibilityService.instance ?: return false
++                val motion = if (session.isEmpty()) dx else entry?.filter(dx, SystemClock.uptimeMillis()) ?: dx
++                service.move(motion, dy)
++                if (session.isNotEmpty() && !np.getBoolean("interlayDragging", false)) {
++                    service.returnFraction(fromLeft, motion)?.let { fraction ->
++                        endSession()
++                        service.hide(0)
++                        device.sendPacket(NetworkPacket(EDGE_RETURN).apply {
++                            set("interlayEdgeSession", session)
++                            set("interlayHeight", fraction)
++                            set("interlayEnterLeft", fromLeft)
++                        })
++                    }
++                }
+             }
+             x != 0 || y != 0 -> {
+                 KdeConnectAccessibilityService.instance?.setPos(x, y)
+             }
+             !np.has("dx") && !np.has("dy") && !np.has("x") && !np.has("y") -> {
+                 // No coordinates => hide pointer (we are on a different screen)
++                endSession()
+                 KdeConnectAccessibilityService.instance?.hide(0)
+             }
+         }
+@@ -134,9 +213,24 @@ class MouseReceiverPlugin : Plugin() {
+ 
+     override val supportedPacketTypes: Array<String> = arrayOf(PACKET_TYPE_MOUSEPAD_REQUEST)
+ 
+-    override val outgoingPacketTypes: Array<String> = emptyArray()
++    override val outgoingPacketTypes: Array<String> = arrayOf(EDGE_RETURN)
+ 
+     companion object {
++        private const val EDGE_RETURN = "interlay.pointer.return"
+         private const val PACKET_TYPE_MOUSEPAD_REQUEST = "kdeconnect.mousepad.request"
+     }
+ }
++
++// A trackpad reversal or a Mac cursor warp can arrive immediately after entry.
++// Allow a quick deliberate return once the user has moved into the tablet.
++internal class EdgeEntry(private val left: Boolean, private val started: Long) {
++    private var inward = 0
++
++    fun filter(dx: Int, now: Long): Int {
++        if (now - started >= 350 || inward >= 12) return dx
++        val distance = if (left) dx else -dx
++        if (distance < 0) return 0
++        inward += distance
++        return dx
++    }
++}
+diff --git a/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt b/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
+new file mode 100644
+index 0000000..edea09b
+--- /dev/null
++++ b/src/test/java/org/kde/kdeconnect/EdgeReturnTest.kt
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect
++
++import org.kde.kdeconnect.plugins.mousereceiver.EdgeEntry
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++class EdgeReturnTest {
++    @Test fun rotationPreservesRelativePositionDuringWake() {
++        assertEquals(2496, resizedPointerX(1536, 1600, 2560))
++        assertEquals(2396, resizedPointerX(1436, 1600, 2560))
++        assertEquals(164, resizedPointerX(164, 1600, 2560))
++        assertEquals(800, resizedCoordinate(1280, 2560, 1600))
++        assertEquals(0, resizedCoordinate(0, 0, 1600))
++    }
++
++    @Test fun entryRejectsBounceOnBothSides() {
++        for (sign in listOf(1, -1)) {
++            val entry = EdgeEntry(sign == 1, 1000)
++            assertEquals(0, entry.filter(-sign, 1001))
++            assertEquals(0, entry.filter(-800 * sign, 1010))
++            assertEquals(6 * sign, entry.filter(6 * sign, 1020))
++            assertEquals(0, entry.filter(-sign, 1021))
++            assertEquals(6 * sign, entry.filter(6 * sign, 1030))
++            assertEquals(-100 * sign, entry.filter(-100 * sign, 1040))
++            val idle = EdgeEntry(sign == 1, 2000)
++            assertEquals(0, idle.filter(-sign, 2349))
++            assertEquals(-sign, idle.filter(-sign, 2350))
++        }
++    }
++
++    @Test fun onlyOutwardMotionOnEntrySideReturns() {
++        assertEquals(0.25, edgeReturnHeight(true, -1, 0, 100, 800, 400))
++        assertEquals(1.0, edgeReturnHeight(false, 1, 800, 400, 800, 400))
++        assertNull(edgeReturnHeight(true, 1, 0, 100, 800, 400))
++        assertNull(edgeReturnHeight(true, -1, 1, 100, 800, 400))
++        assertNull(edgeReturnHeight(false, 0, 800, 100, 800, 400))
++        assertNull(edgeReturnHeight(false, 1, 800, 100, 800, 0))
++    }
++}

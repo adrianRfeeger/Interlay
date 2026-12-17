@@ -1,18 +1,18 @@
 #!/bin/zsh
-# Capture Nearo's macOS screens using the app's demonstration devices.
+# Capture Interlay's macOS screens using the app's demonstration devices.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build/captures .build/captures/screenshots
 run_dir=$(mktemp -d "$PWD/.build/captures/run-XXXXXX")
-export TEST_RUNNER_NEARO_SNAPSHOT_DIR="$run_dir/masters"
-mkdir -p "$TEST_RUNNER_NEARO_SNAPSHOT_DIR"
+export TEST_RUNNER_INTERLAY_SNAPSHOT_DIR="$run_dir/masters"
+mkdir -p "$TEST_RUNNER_INTERLAY_SNAPSHOT_DIR"
 
-xcodebuild test -project Nearo.xcodeproj -scheme Nearo -configuration Debug \
+xcodebuild test -project Interlay.xcodeproj -scheme Interlay -configuration Debug \
   -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath .build \
   -resultBundlePath "$run_dir/results.xcresult" -parallel-testing-enabled NO \
-  -only-testing:NearoTests/UISnapshots \
-  -only-testing:NearoUITests/NearoUITests/testRemoteInputWindowLocksSendsTextAndReleases \
-  -only-testing:NearoUITests/NearoUITests/testMarketingInteractions \
+  -only-testing:InterlayTests/UISnapshots \
+  -only-testing:InterlayUITests/InterlayUITests/testRemoteInputWindowLocksSendsTextAndReleases \
+  -only-testing:InterlayUITests/InterlayUITests/testMarketingInteractions \
   CODE_SIGN_IDENTITY="" CODE_SIGNING_ALLOWED=NO
 
 xcrun xcresulttool export attachments --path "$run_dir/results.xcresult" --output-path "$run_dir/attachments"
