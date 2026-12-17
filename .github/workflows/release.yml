@@ -1,4 +1,4 @@
-name: Release Nearo
+name: Release Interlay
 
 on:
   push:
@@ -60,7 +60,7 @@ jobs:
           python3 - <<'PYTHON'
           import json, pathlib
           reports = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
-          for path in sorted(reports.rglob("Nearo*.ips"))[-3:]:
+          for path in sorted(reports.rglob("Interlay*.ips"))[-3:]:
               report = json.loads(path.read_text().split("\n", 1)[1])
               print(path.name, report.get("exception"), report.get("termination"), report.get("asi"))
               for thread in report.get("threads", []):
@@ -103,8 +103,8 @@ jobs:
       - name: Launch the packaged Apple Silicon app
         run: |
           mkdir "$RUNNER_TEMP/launch-check"
-          ditto -xk "dist/Nearo-${RELEASE_TAG#v}-AppleSilicon.zip" "$RUNNER_TEMP/launch-check"
-          python3 - "$RUNNER_TEMP/launch-check/Nearo.app/Contents/MacOS/Nearo" <<'PYTHON'
+          ditto -xk "dist/Interlay-${RELEASE_TAG#v}-AppleSilicon.zip" "$RUNNER_TEMP/launch-check"
+          python3 - "$RUNNER_TEMP/launch-check/Interlay.app/Contents/MacOS/Interlay" <<'PYTHON'
           import subprocess, sys
           executable = sys.argv[1]
           app = subprocess.Popen([executable])
@@ -131,10 +131,10 @@ jobs:
           fi
           scripts/update-manifest.sh "$RELEASE_TAG" "$notes" dist
           version=${RELEASE_TAG#v}
-          assets=(dist/Nearo-{AppleSilicon,Intel}.dmg dist/Nearo-"$version"-{AppleSilicon,Intel}.zip dist/SHA256SUMS-"$version".txt dist/latest.json)
+          assets=(dist/Interlay-{AppleSilicon,Intel}.dmg dist/Interlay-"$version"-{AppleSilicon,Intel}.zip dist/SHA256SUMS-"$version".txt dist/latest.json)
           if existing_sha=$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1) && [[ -n "$existing_sha" ]]; then
             git fetch origin "refs/tags/$RELEASE_TAG"
             [[ $(git rev-parse 'FETCH_HEAD^{commit}') == "$RELEASE_SHA" ]] || { echo "Tag points to another commit"; exit 1; }
           fi
           gh release create "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
-            --title "Nearo $version" --notes-file "$notes"
+            --title "Interlay $version" --notes-file "$notes"
