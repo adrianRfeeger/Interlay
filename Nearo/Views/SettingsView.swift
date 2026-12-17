@@ -284,7 +284,11 @@ public enum NearoCredits {
 
     public static func showAboutPanel() {
         NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: aboutPanelCredits])
+        // Keep the original copyright metadata in the bundle.
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .credits: aboutPanelCredits,
+            NSApplication.AboutPanelOptionKey(rawValue: "Copyright"): "Interlay · Licensed under GPL-2.0"
+        ])
     }
 }
 
