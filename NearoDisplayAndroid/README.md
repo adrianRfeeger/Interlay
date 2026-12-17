@@ -13,7 +13,6 @@ git -C kdeconnect-android apply ../NearoDisplayAndroid/kdeconnect.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/edge.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/keyboard.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/calls.patch
-git -C kdeconnect-android apply ../NearoDisplayAndroid/interlay.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/workspace.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/connector.patch
 git -C kdeconnect-android apply ../NearoDisplayAndroid/transports.patch

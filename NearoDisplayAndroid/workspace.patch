@@ -1,9 +1,10 @@
 diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+index 0b83242..1899c10 100644
 --- a/src/main/AndroidManifest.xml
 +++ b/src/main/AndroidManifest.xml
-@@ -74,9 +74,9 @@
+@@ -74,9 +74,9 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
      <uses-permission android:name="android.permission.CAMERA" />
-
+ 
      <application
 -        android:icon="@mipmap/ic_launcher"
 -        android:roundIcon="@mipmap/ic_launcher_round"
@@ -14,7 +15,7 @@ diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
          android:banner="@mipmap/ic_launcher_banner"
          android:supportsRtl="true"
          android:allowBackup="false"
-@@ -164,7 +164,7 @@
+@@ -164,7 +164,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
          </activity>
          <activity
              android:name="org.kde.kdeconnect.plugins.share.SendFileActivity"
@@ -23,9 +24,9 @@ diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
              android:exported="true"
              android:parentActivityName="org.kde.kdeconnect.ui.MainActivity">
              <meta-data
-@@ -470,7 +470,7 @@
+@@ -470,7 +470,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
          </service>
-
+ 
          <service android:name="org.kde.kdeconnect.plugins.runcommand.RunCommandControlsProviderService"
 -            android:label="@string/kde_connect"
 +            android:label="@string/interlay_name"
@@ -33,9 +34,10 @@ diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
              android:permission="android.permission.BIND_CONTROLS">
              <intent-filter>
 diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
+index f5bf7ba..bbf8b33 100644
 --- a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
 +++ b/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
-@@ -47,7 +47,7 @@
+@@ -47,7 +47,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
      @SuppressLint("ClickableViewAccessibility", "UseSwitchCompatOrMaterialCode")
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
@@ -44,7 +46,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
          viewport = FrameLayout(this).apply { addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitSurface() } }
          root.addView(viewport, FrameLayout.LayoutParams(-1, -1))
          surface = SurfaceView(this).apply {
-@@ -75,7 +75,7 @@
+@@ -75,7 +75,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
          // Keep the Surface available for a new decoder while fully covering
          // the last rendered frame outside an active stream.
          connectionBackground = View(this).apply {
@@ -53,14 +55,12 @@ diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
              isClickable = true
              importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
          }
-@@ -83,12 +83,28 @@
-
+@@ -83,12 +83,28 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
+ 
          controls = LinearLayout(this).apply {
              orientation = LinearLayout.VERTICAL
 -            setPadding(24, 20, 24, 20)
 -            setBackgroundColor(0xE61A1A1A.toInt())
--        }
--        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 18f }
 +            val unit = resources.displayMetrics.density
 +            val inset = (20 * unit).toInt()
 +            setPadding(inset, inset, inset, inset)
@@ -78,7 +78,8 @@ diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
 +                setTypeface(typeface, android.graphics.Typeface.BOLD)
 +                setPadding(0, 0, 0, inset / 2)
 +            })
-+        }
+         }
+-        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 18f }
 +        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); textSize = 16f }
          controls.addView(status)
          touchSwitch = Switch(this).apply {
@@ -86,7 +87,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
              text = "Touch control"
              setOnCheckedChangeListener { _, checked ->
                  if (!checked && dragging) receiver?.sendTouch(2, 0f, 0f)
-@@ -99,6 +115,8 @@
+@@ -99,6 +115,8 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
          }
          controls.addView(touchSwitch)
          reconnectButton = Button(this).apply {
@@ -95,7 +96,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
              text = "Reconnect"
              setOnClickListener {
                  retryDeadline = 0
-@@ -107,6 +125,8 @@
+@@ -107,6 +125,8 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback {
          }
          controls.addView(reconnectButton)
          endButton = Button(this).apply {
@@ -105,9 +106,10 @@ diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/DisplayActivity.kt
              setOnClickListener {
                  if (videoVisible) offer?.let { plugin?.disconnect(it.token) }
 diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
+index b9bde72..96878d6 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
-@@ -254,6 +254,7 @@
+@@ -254,6 +254,7 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
                                          device.isPluginEnabled(plugin.pluginKey)
                                      }
                                  PluginsScreen(
@@ -117,6 +119,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/ja
                                      pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/InterlayBanner.kt b/src/main/java/org/kde/kdeconnect/ui/compose/InterlayBanner.kt
 new file mode 100644
+index 0000000..c276b40
 --- /dev/null
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/InterlayBanner.kt
 @@ -0,0 +1,34 @@
@@ -155,17 +158,18 @@ new file mode 100644
 +    }
 +}
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt b/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt
+index 622702f..e5f36e4 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt
 @@ -6,6 +6,7 @@
-
+ 
  package org.kde.kdeconnect.ui.compose
-
+ 
 +import androidx.compose.ui.graphics.Color
  import android.content.Context
  import android.os.Build
  import androidx.compose.foundation.isSystemInDarkTheme
-@@ -25,8 +26,18 @@
+@@ -25,8 +26,18 @@ fun KdeTheme(context : Context, content: @Composable () -> Unit) {
          }
      } else {
          when (isSystemInDarkTheme()) {
@@ -187,9 +191,10 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTheme.kt b/src/main/
      }
      MaterialTheme(
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt b/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt
+index 4d3c057..36cd8a8 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt
-@@ -24,7 +24,7 @@
+@@ -24,7 +24,7 @@ import org.kde.kdeconnect_tp.R
  @OptIn(ExperimentalMaterial3Api::class)
  @Composable
  fun KdeTopAppBar(
@@ -199,11 +204,12 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/KdeTopAppBar.kt b/src/m
      navIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
      navIconDescription: String = "",
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
+index 9a2e94e..9a09848 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
 @@ -7,6 +7,10 @@
  package org.kde.kdeconnect.ui.compose.screen.device
-
+ 
  import androidx.compose.foundation.clickable
 +import androidx.compose.foundation.layout.size
 +import androidx.compose.foundation.background
@@ -212,15 +218,15 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
  import androidx.compose.foundation.layout.Arrangement
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Row
-@@ -48,6 +52,7 @@
-
+@@ -48,6 +52,7 @@ import org.kde.kdeconnect_tp.R
+ 
  @Composable
  fun PluginsScreen(
 +    peerName: String = "Interlay",
      pluginsWithButtons: List<Plugin.PluginUiButton>,
      pluginsNeedPermissions: List<Plugin>,
      pluginsNeedOptionalPermissions: List<Plugin>,
-@@ -56,6 +61,7 @@
+@@ -56,6 +61,7 @@ fun PluginsScreen(
      actionNeedOptionalPermissions: (plugin: Plugin) -> Unit,
  ) {
      PluginsScreenContent(
@@ -228,15 +234,15 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
          pluginsWithButtons = pluginsWithButtons,
          pluginsNeedPermissions = pluginsNeedPermissions,
          pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
-@@ -67,6 +73,7 @@
-
+@@ -67,6 +73,7 @@ fun PluginsScreen(
+ 
  @Composable
  private fun PluginsScreenContent(
 +    peerName: String = "Interlay",
      pluginsWithButtons: List<Plugin.PluginUiButton>,
      pluginsNeedPermissions: List<Plugin>,
      pluginsNeedOptionalPermissions: List<Plugin>,
-@@ -83,6 +90,9 @@
+@@ -83,6 +90,9 @@ private fun PluginsScreenContent(
                  .verticalScroll(state = rememberScrollState())
                  .padding(top = 16.dp, bottom = bottomPadding)
          ) {
@@ -244,9 +250,9 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 +                org.kde.kdeconnect.ui.compose.InterlayBanner(peerName)
 +            }
              val numColumns = LocalResources.current.getInteger(R.integer.plugins_columns)
-
+ 
              PluginButtons(
-@@ -152,7 +162,9 @@
+@@ -152,7 +162,9 @@ private fun PluginButton(
      onClick: () -> Unit
  ) {
      Card(
@@ -257,7 +263,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
          modifier = modifier.semantics { role = Role.Button },
          onClick = onClick
      ) {
-@@ -162,14 +174,17 @@
+@@ -162,14 +174,17 @@ private fun PluginButton(
          ) {
              Icon(
                  painter = painterResource(id = button.iconRes),
@@ -278,9 +284,10 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
              )
          }
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
+index 3e7c840..88ac4a8 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
-@@ -99,6 +99,7 @@
+@@ -99,6 +99,7 @@ private fun PairingScreenContent(
              contentPadding = safeDrawingBottomPadding(),
              state = lazyListState
          ) {
@@ -290,6 +297,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingS
                  PairingExplanations(
 diff --git a/src/main/res/drawable/interlay_mark.xml b/src/main/res/drawable/interlay_mark.xml
 new file mode 100644
+index 0000000..db9438c
 --- /dev/null
 +++ b/src/main/res/drawable/interlay_mark.xml
 @@ -0,0 +1,8 @@
@@ -303,6 +311,7 @@ new file mode 100644
 +</vector>
 diff --git a/src/main/res/drawable/interlay_mono.xml b/src/main/res/drawable/interlay_mono.xml
 new file mode 100644
+index 0000000..d325082
 --- /dev/null
 +++ b/src/main/res/drawable/interlay_mono.xml
 @@ -0,0 +1,4 @@
@@ -312,14 +321,27 @@ new file mode 100644
 +</vector>
 diff --git a/src/main/res/drawable/interlay_sky.xml b/src/main/res/drawable/interlay_sky.xml
 new file mode 100644
+index 0000000..16e5b27
 --- /dev/null
 +++ b/src/main/res/drawable/interlay_sky.xml
 @@ -0,0 +1,3 @@
 +<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
 +    <gradient android:angle="315" android:startColor="#071E2B" android:endColor="#10424A"/>
 +</shape>
+diff --git a/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml b/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml
+new file mode 100644
+index 0000000..26f8e42
+--- /dev/null
++++ b/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml
+@@ -0,0 +1,5 @@
++<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
++    <background android:drawable="@drawable/interlay_sky"/>
++    <foreground android:drawable="@drawable/interlay_mark"/>
++    <monochrome android:drawable="@drawable/interlay_mono"/>
++</adaptive-icon>
 diff --git a/src/main/res/mipmap-anydpi/interlay_launcher.xml b/src/main/res/mipmap-anydpi/interlay_launcher.xml
 new file mode 100644
+index 0000000..ea02254
 --- /dev/null
 +++ b/src/main/res/mipmap-anydpi/interlay_launcher.xml
 @@ -0,0 +1,9 @@
@@ -332,18 +354,9 @@ new file mode 100644
 +    <path android:strokeColor="#AFDDFF" android:strokeWidth="1.5" android:pathData="M51,66 H59 Q67,66 67,58 V49"/>
 +    <path android:fillColor="#FFFFFF" android:pathData="M48.6,50 a2.4,2.4 0,1 0,4.8 0 a2.4,2.4 0,1 0,-4.8 0"/>
 +</vector>
-diff --git a/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml b/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml
-new file mode 100644
---- /dev/null
-+++ b/src/main/res/mipmap-anydpi-v26/interlay_launcher.xml
-@@ -0,0 +1,5 @@
-+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-+    <background android:drawable="@drawable/interlay_sky"/>
-+    <foreground android:drawable="@drawable/interlay_mark"/>
-+    <monochrome android:drawable="@drawable/interlay_mono"/>
-+</adaptive-icon>
 diff --git a/src/main/res/values/interlay.xml b/src/main/res/values/interlay.xml
 new file mode 100644
+index 0000000..90d2c01
 --- /dev/null
 +++ b/src/main/res/values/interlay.xml
 @@ -0,0 +1,3 @@

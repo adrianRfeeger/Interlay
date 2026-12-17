@@ -1,7 +1,8 @@
 diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
+index 96878d6..fefa16f 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt
-@@ -243,8 +243,6 @@
+@@ -243,8 +243,6 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
                      when (device.pairStatus) {
                          PairingHandler.PairState.Paired -> {
                              if (device.isReachable) {
@@ -10,7 +11,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/ja
                                  val pluginsNeedPermissions =
                                      device.pluginsWithoutPermissions.values.filter { plugin ->
                                          device.isPluginEnabled(plugin.pluginKey)
-@@ -254,8 +252,12 @@
+@@ -254,8 +252,12 @@ class DeviceFragment : BaseFragment<ActivityDeviceBinding>() {
                                          device.isPluginEnabled(plugin.pluginKey)
                                      }
                                  PluginsScreen(
@@ -26,9 +27,10 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/DeviceFragment.kt b/src/main/ja
                                      pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
                                      onButtonClick = { button -> button.onClick(requireActivity()) },
 diff --git a/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt b/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
+index 30a1278..e91dcbf 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
-@@ -135,7 +135,7 @@
+@@ -135,7 +135,7 @@ class MainActivity : AppCompatActivity(), OnSharedPreferenceChangeListener {
          // it can trigger a background fetch from the internet that will eventually update the preference
          PreferenceManager.getDefaultSharedPreferences(this).registerOnSharedPreferenceChangeListener(this)
          val deviceName = DeviceHelper.getDeviceName(this)
@@ -38,24 +40,26 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt b/src/main/java
          mNavigationView.setNavigationItemSelectedListener { menuItem: MenuItem ->
              mCurrentMenuEntry = menuItem.itemId
 diff --git a/src/main/java/org/kde/kdeconnect/ui/PairingFragment.kt b/src/main/java/org/kde/kdeconnect/ui/PairingFragment.kt
+index 881987c..10361bd 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/PairingFragment.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/PairingFragment.kt
-@@ -89,7 +89,7 @@
-
+@@ -89,7 +89,7 @@ class PairingFragment : BaseFragment<DevicesListBinding>() {
+ 
      override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
          super.onViewCreated(view, savedInstanceState)
 -        setActionBarText(getString(R.string.pairing_title))
 +        setActionBarText(getString(R.string.devices))
-
+ 
          activity?.addMenuProvider(menuProvider, viewLifecycleOwner, Lifecycle.State.RESUMED)
-
+ 
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErrorScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErrorScreen.kt
+index 24ed258..792a80c 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErrorScreen.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErrorScreen.kt
 @@ -6,21 +6,20 @@
-
+ 
  package org.kde.kdeconnect.ui.compose.screen.device
-
+ 
 -import androidx.compose.foundation.Image
 +import androidx.compose.foundation.layout.Column
 +import androidx.compose.material3.Button
@@ -78,7 +82,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErr
  import androidx.compose.ui.res.stringResource
  import androidx.compose.ui.unit.dp
  import org.kde.kdeconnect.ui.compose.KdeTheme
-@@ -52,24 +51,16 @@
+@@ -52,24 +51,16 @@ private fun DeviceErrorScreenContent(
          onRefresh = onRefresh,
          modifier = Modifier.fillMaxSize()
      ) {
@@ -113,9 +117,10 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DeviceErr
      }
  }
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePairingScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePairingScreen.kt
+index 6a047ed..017ae7e 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePairingScreen.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePairingScreen.kt
-@@ -13,6 +13,8 @@
+@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
  import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.layout.width
  import androidx.compose.material3.Button
@@ -124,7 +129,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePai
  import androidx.compose.material3.CircularProgressIndicator
  import androidx.compose.material3.Icon
  import androidx.compose.material3.MaterialTheme
-@@ -62,6 +64,7 @@
+@@ -62,6 +64,7 @@ private fun DevicePairingScreenContent(
      Column(
          modifier = Modifier
              .fillMaxWidth()
@@ -132,35 +137,30 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/DevicePai
              .padding(all = 16.dp)
      ) {
          val finalPairMessage = pairMessage ?: when (pairStatus) {
-@@ -69,10 +72,7 @@
+@@ -69,10 +72,7 @@ private fun DevicePairingScreenContent(
              else -> stringResource(id = R.string.pair_requested)
          }
-
+ 
 -        KdeTitleMediumText(
 -            text = finalPairMessage,
 -            modifier = Modifier.padding(bottom = 8.dp)
 -        )
 +        org.kde.kdeconnect.ui.compose.InterlayBanner(finalPairMessage)
-
+ 
          KdeBodyMediumText(
              text = stringResource(id = R.string.pairing_explanation),
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
+index 9a09848..de85f83 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsScreen.kt
-@@ -6,236 +6,224 @@
-
+@@ -6,147 +6,208 @@
+ 
  package org.kde.kdeconnect.ui.compose.screen.device
-
-+import androidx.compose.foundation.background
- import androidx.compose.foundation.clickable
+ 
+-import androidx.compose.foundation.clickable
 -import androidx.compose.foundation.layout.size
--import androidx.compose.foundation.background
-+import androidx.compose.foundation.layout.*
-+import androidx.compose.foundation.rememberScrollState
-+import androidx.compose.foundation.selection.selectable
-+import androidx.compose.foundation.selection.selectableGroup
-+import androidx.compose.foundation.shape.CircleShape
- import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.background
+-import androidx.compose.foundation.shape.RoundedCornerShape
 -import androidx.compose.material3.CardDefaults
 -import androidx.compose.foundation.layout.Arrangement
 -import androidx.compose.foundation.layout.Column
@@ -169,7 +169,13 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 -import androidx.compose.foundation.layout.fillMaxSize
 -import androidx.compose.foundation.layout.fillMaxWidth
 -import androidx.compose.foundation.layout.padding
--import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.selection.selectableGroup
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
  import androidx.compose.foundation.verticalScroll
 -import androidx.compose.material3.Card
 -import androidx.compose.material3.ExperimentalMaterial3Api
@@ -208,7 +214,26 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 -import org.kde.kdeconnect.ui.compose.KdeTheme
 -import org.kde.kdeconnect.ui.compose.components.KdeThemePreviews
  import org.kde.kdeconnect_tp.R
-+
+ 
+-@Composable
+-fun PluginsScreen(
+-    peerName: String = "Interlay",
+-    pluginsWithButtons: List<Plugin.PluginUiButton>,
+-    pluginsNeedPermissions: List<Plugin>,
+-    pluginsNeedOptionalPermissions: List<Plugin>,
+-    onButtonClick: (Plugin.PluginUiButton) -> Unit,
+-    actionNeedPermissions: (plugin: Plugin) -> Unit,
+-    actionNeedOptionalPermissions: (plugin: Plugin) -> Unit,
+-) {
+-    PluginsScreenContent(
+-        peerName = peerName,
+-        pluginsWithButtons = pluginsWithButtons,
+-        pluginsNeedPermissions = pluginsNeedPermissions,
+-        pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
+-        onButtonClick = onButtonClick,
+-        actionNeedPermissions = actionNeedPermissions,
+-        actionNeedOptionalPermissions = actionNeedOptionalPermissions,
+-    )
 +internal enum class Hub(val title: Int, val detail: Int, val icon: Int, val accent: Color) {
 +    Screens(R.string.hub_screens, R.string.hub_screens_detail, R.drawable.ic_device_desktop_32dp, Color(0xFF2867CE)),
 +    Comms(R.string.hub_comms, R.string.hub_comms_detail, R.drawable.ic_baseline_sms_24, Color(0xFF08756F)),
@@ -225,14 +250,15 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 +            else -> Control
 +        }
 +    }
-+}
-+
+ }
+ 
 +private data class Action(val title: String, val icon: Int, val run: () -> Unit)
-
++
  @Composable
- fun PluginsScreen(
+-private fun PluginsScreenContent(
 -    peerName: String = "Interlay",
 -    pluginsWithButtons: List<Plugin.PluginUiButton>,
++fun PluginsScreen(
 +    deviceId: String,
 +    plugins: List<Plugin>,
 +    configure: (String?) -> Unit,
@@ -245,27 +271,6 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 +    actionNeedPermissions: (Plugin) -> Unit,
 +    actionNeedOptionalPermissions: (Plugin) -> Unit,
  ) {
--    PluginsScreenContent(
--        peerName = peerName,
--        pluginsWithButtons = pluginsWithButtons,
--        pluginsNeedPermissions = pluginsNeedPermissions,
--        pluginsNeedOptionalPermissions = pluginsNeedOptionalPermissions,
--        onButtonClick = onButtonClick,
--        actionNeedPermissions = actionNeedPermissions,
--        actionNeedOptionalPermissions = actionNeedOptionalPermissions,
--    )
--}
--
--@Composable
--private fun PluginsScreenContent(
--    peerName: String = "Interlay",
--    pluginsWithButtons: List<Plugin.PluginUiButton>,
--    pluginsNeedPermissions: List<Plugin>,
--    pluginsNeedOptionalPermissions: List<Plugin>,
--    onButtonClick: (Plugin.PluginUiButton) -> Unit,
--    actionNeedPermissions: (plugin: Plugin) -> Unit,
--    actionNeedOptionalPermissions: (plugin: Plugin) -> Unit,
--) {
 -    val bottomPadding = safeDrawingBottomPadding().calculateBottomPadding()
 -
 -    Surface(modifier = Modifier.fillMaxSize()) {
@@ -277,7 +282,17 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 -        ) {
 -            Column(Modifier.padding(horizontal = 16.dp)) {
 -                org.kde.kdeconnect.ui.compose.InterlayBanner(peerName)
--            }
++    var hub by rememberSaveable(deviceId) { mutableStateOf(Hub.Screens) }
++    val required = pluginsNeedPermissions.filter { Hub.forKey(it.pluginKey) == hub }
++    val optional = pluginsNeedOptionalPermissions.filter { Hub.forKey(it.pluginKey) == hub }
++    val active = plugins.filter { Hub.forKey(it.pluginKey) == hub }
++    val actions = active.flatMap { plugin ->
++        plugin.getUiButtons().map { button ->
++            val icon = when (plugin.pluginKey) {
++                "DisplayPlugin" -> R.drawable.ic_device_desktop_32dp
++                "MirrorPlugin" -> R.drawable.ic_phonelink_36dp
++                else -> button.iconRes
+             }
 -            val numColumns = LocalResources.current.getInteger(R.integer.plugins_columns)
 -
 -            PluginButtons(
@@ -293,16 +308,30 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 -                    action = actionNeedPermissions,
 -                )
 -                Spacer(modifier = Modifier.padding(vertical = 2.dp))
--            }
++            val name = when (plugin.pluginKey) {
++                "DisplayPlugin" -> stringResource(R.string.interlay_display)
++                "MirrorPlugin" -> stringResource(R.string.interlay_mirror)
++                "MprisPlugin" -> stringResource(R.string.interlay_media)
++                else -> button.name
+             }
 -            if (pluginsNeedOptionalPermissions.isNotEmpty()) {
 -                PluginsWithoutPermissions(
 -                    title = stringResource(id = R.string.plugins_need_optional_permission),
 -                    plugins = pluginsNeedOptionalPermissions,
 -                    action = actionNeedOptionalPermissions
 -                )
--            }
--        }
--    }
++            Action(name, icon) { onButtonClick(button) }
++        } + plugin.getUiMenuEntries().map { entry ->
++            val icon = when (plugin.pluginKey) {
++                "PingPlugin" -> R.drawable.ic_baseline_send_24
++                "FindRemoteDevicePlugin" -> R.drawable.ic_volume
++                "MirrorPlugin" -> R.drawable.ic_action_keyboard_24dp
++                "ClipboardPlugin" -> R.drawable.ic_baseline_content_paste_24
++                else -> hub.icon
+             }
++            Action(entry.name, icon) { runMenu(entry) }
+         }
+     }
 -}
 -
 -@Composable
@@ -320,35 +349,6 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 -                    .fillMaxWidth()
 -                    .padding(bottom = 8.dp),
 -                horizontalArrangement = Arrangement.spacedBy(8.dp)
-+    var hub by rememberSaveable(deviceId) { mutableStateOf(Hub.Screens) }
-+    val required = pluginsNeedPermissions.filter { Hub.forKey(it.pluginKey) == hub }
-+    val optional = pluginsNeedOptionalPermissions.filter { Hub.forKey(it.pluginKey) == hub }
-+    val active = plugins.filter { Hub.forKey(it.pluginKey) == hub }
-+    val actions = active.flatMap { plugin ->
-+        plugin.getUiButtons().map { button ->
-+            val icon = when (plugin.pluginKey) {
-+                "DisplayPlugin" -> R.drawable.ic_device_desktop_32dp
-+                "MirrorPlugin" -> R.drawable.ic_phonelink_36dp
-+                else -> button.iconRes
-+            }
-+            val name = when (plugin.pluginKey) {
-+                "DisplayPlugin" -> stringResource(R.string.interlay_display)
-+                "MirrorPlugin" -> stringResource(R.string.interlay_mirror)
-+                "MprisPlugin" -> stringResource(R.string.interlay_media)
-+                else -> button.name
-+            }
-+            Action(name, icon) { onButtonClick(button) }
-+        } + plugin.getUiMenuEntries().map { entry ->
-+            val icon = when (plugin.pluginKey) {
-+                "PingPlugin" -> R.drawable.ic_baseline_send_24
-+                "FindRemoteDevicePlugin" -> R.drawable.ic_volume
-+                "MirrorPlugin" -> R.drawable.ic_action_keyboard_24dp
-+                "ClipboardPlugin" -> R.drawable.ic_baseline_content_paste_24
-+                else -> hub.icon
-+            }
-+            Action(entry.name, icon) { runMenu(entry) }
-+        }
-+    }
 +    Surface(Modifier.fillMaxSize()) {
 +        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
 +            val columns = if (maxWidth >= 600.dp) 2 else 1
@@ -395,8 +395,8 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 +                                }
 +                            }
 +                        }
-                     }
-                 }
++                    }
++                }
 +                key(deviceId, hub) {
 +                    Column(
 +                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(safeDrawingBottomPadding()),
@@ -475,15 +475,15 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 +                            Text(stringResource(R.string.device_menu_plugins))
 +                        }
 +                        Spacer(Modifier.height(6.dp))
-+                    }
-+                }
+                     }
+                 }
              }
-         }
+@@ -154,88 +215,15 @@ private fun PluginButtons(
      }
  }
-
+ 
 -@OptIn(ExperimentalMaterial3Api::class)
- @Composable
+-@Composable
 -private fun PluginButton(
 -    button: Plugin.PluginUiButton,
 -    modifier: Modifier,
@@ -515,19 +515,11 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 -                fontSize = 16.sp,
 -                overflow = TextOverflow.Ellipsis
 -            )
-+private fun AccessList(title: Int, plugins: List<Plugin>, request: (Plugin) -> Unit) {
-+    Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
-+    plugins.forEach { plugin ->
-+        Surface(onClick = { request(plugin) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-+                Text(plugin.displayName, Modifier.weight(1f))
-+                Icon(painterResource(R.drawable.ic_arrow_forward_black_24dp), null, Modifier.size(18.dp))
-+            }
-         }
-     }
- }
+-        }
+-    }
+-}
 -
--@Composable
+ @Composable
 -private fun PluginsWithoutPermissions(
 -    title: String,
 -    plugins: Collection<Plugin>,
@@ -539,7 +531,9 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 -            .padding(horizontal = 16.dp, vertical = 6.dp)
 -            .semantics { heading() }
 -    )
--    plugins.forEach { plugin ->
++private fun AccessList(title: Int, plugins: List<Plugin>, request: (Plugin) -> Unit) {
++    Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+     plugins.forEach { plugin ->
 -        Text(
 -            text = plugin.displayName,
 -            modifier = Modifier
@@ -573,12 +567,19 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/PluginsSc
 -            actionNeedPermissions = { /* Do nothing */ },
 -            actionNeedOptionalPermissions = { /* Do nothing */ },
 -        )
--    }
--}
++        Surface(onClick = { request(plugin) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
++            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
++                Text(plugin.displayName, Modifier.weight(1f))
++                Icon(painterResource(R.drawable.ic_arrow_forward_black_24dp), null, Modifier.size(18.dp))
++            }
++        }
+     }
+ }
 diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt b/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
+index 88ac4a8..c91b06f 100644
 --- a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
 +++ b/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingScreen.kt
-@@ -11,15 +11,12 @@
+@@ -11,15 +11,12 @@ import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Row
  import androidx.compose.foundation.layout.Spacer
@@ -594,7 +595,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingS
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.LazyListState
  import androidx.compose.foundation.lazy.itemsIndexed
-@@ -40,13 +37,17 @@
+@@ -40,13 +37,17 @@ import androidx.compose.ui.res.stringResource
  import androidx.compose.ui.res.vectorResource
  import androidx.compose.ui.text.style.TextAlign
  import androidx.compose.ui.unit.dp
@@ -615,7 +616,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingS
  import org.kde.kdeconnect.ui.compose.components.KdeThemePreviews
  import org.kde.kdeconnect.ui.compose.components.SectionHeader
  import org.kde.kdeconnect.ui.compose.model.device.DeviceUiModel
-@@ -99,7 +100,7 @@
+@@ -99,7 +100,7 @@ private fun PairingScreenContent(
              contentPadding = safeDrawingBottomPadding(),
              state = lazyListState
          ) {
@@ -624,8 +625,8 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingS
              // Explanations
              item {
                  PairingExplanations(
-@@ -112,7 +113,14 @@
-
+@@ -112,7 +113,14 @@ private fun PairingScreenContent(
+ 
              // Connected devices
              item {
 -                SectionHeader(title = stringResource(id = R.string.category_connected_devices))
@@ -640,8 +641,8 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingS
              }
              if (uiState.connected.isEmpty()) {
                  item {
-@@ -207,7 +215,7 @@
-
+@@ -207,7 +215,7 @@ private fun PairingExplanations(
+ 
          if (someDevicesReachable || uiState.isWifiAvailable) {
              if (uiState.isTrustedNetwork) {
 -                PairingExplanationRow(text = stringResource(R.string.pairing_description))
@@ -649,7 +650,7 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingS
              } else {
                  PairingExplanationRow(
                      text = stringResource(R.string.on_non_trusted_message),
-@@ -274,50 +282,29 @@
+@@ -274,50 +282,29 @@ private fun CardContent(
      device: DeviceUiModel,
      onClick: (String) -> Unit
  ) {
@@ -720,10 +721,24 @@ diff --git a/src/main/java/org/kde/kdeconnect/ui/compose/screen/pairing/PairingS
          }
      }
  }
+diff --git a/src/main/res/layout-w820dp/activity_main.xml b/src/main/res/layout-w820dp/activity_main.xml
+index b673f43..0ca6a45 100644
+--- a/src/main/res/layout-w820dp/activity_main.xml
++++ b/src/main/res/layout-w820dp/activity_main.xml
+@@ -7,7 +7,7 @@
+ 
+     <com.google.android.material.navigation.NavigationView
+         android:id="@+id/navigation_drawer"
+-        android:layout_width="wrap_content"
++        android:layout_width="232dp"
+         android:layout_height="match_parent"
+         android:layout_gravity="start"
+         app:headerLayout="@layout/nav_header" />
 diff --git a/src/main/res/layout/nav_header.xml b/src/main/res/layout/nav_header.xml
+index bc1a7db..e2f7886 100644
 --- a/src/main/res/layout/nav_header.xml
 +++ b/src/main/res/layout/nav_header.xml
-@@ -14,19 +14,21 @@
+@@ -14,19 +14,21 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
      <LinearLayout
          android:layout_width="match_parent"
          android:layout_height="match_parent"
@@ -740,7 +755,7 @@ diff --git a/src/main/res/layout/nav_header.xml b/src/main/res/layout/nav_header
 +        android:paddingEnd="8dp"
 +        android:paddingRight="8dp"
          android:paddingBottom="@dimen/activity_vertical_margin">
-
+ 
          <ImageView
              android:id="@+id/device_type"
 -            android:layout_width="52dp"
@@ -752,7 +767,7 @@ diff --git a/src/main/res/layout/nav_header.xml b/src/main/res/layout/nav_header
              android:paddingTop="@dimen/nav_header_vertical_spacing"
              android:paddingBottom="4dp"
              android:importantForAccessibility="no"
-@@ -42,15 +44,16 @@
+@@ -42,15 +44,16 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
                  android:id="@+id/kdeconnect_label"
                  android:layout_width="match_parent"
                  android:layout_height="wrap_content"
@@ -761,7 +776,7 @@ diff --git a/src/main/res/layout/nav_header.xml b/src/main/res/layout/nav_header
 +                android:text="@string/interlay_name"
 +                android:textColor="#FFFFFF"
 +                android:textAppearance="?attr/textAppearanceTitleSmall" />
-
+ 
              <TextView
                  android:id="@+id/device_name"
                  android:layout_width="wrap_content"
@@ -772,19 +787,8 @@ diff --git a/src/main/res/layout/nav_header.xml b/src/main/res/layout/nav_header
                  tools:text="My device" />
          </LinearLayout>
      </LinearLayout>
-diff --git a/src/main/res/layout-w820dp/activity_main.xml b/src/main/res/layout-w820dp/activity_main.xml
---- a/src/main/res/layout-w820dp/activity_main.xml
-+++ b/src/main/res/layout-w820dp/activity_main.xml
-@@ -7,7 +7,7 @@
-
-     <com.google.android.material.navigation.NavigationView
-         android:id="@+id/navigation_drawer"
--        android:layout_width="wrap_content"
-+        android:layout_width="232dp"
-         android:layout_height="match_parent"
-         android:layout_gravity="start"
-         app:headerLayout="@layout/nav_header" />
 diff --git a/src/main/res/values/interlay.xml b/src/main/res/values/interlay.xml
+index 90d2c01..26d9b15 100644
 --- a/src/main/res/values/interlay.xml
 +++ b/src/main/res/values/interlay.xml
 @@ -1,3 +1,22 @@
@@ -811,9 +815,10 @@ diff --git a/src/main/res/values/interlay.xml b/src/main/res/values/interlay.xml
 +    <string name="interlay_media">Media controls</string>
  </resources>
 diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
+index b773e09..167356e 100644
 --- a/src/main/res/values/strings.xml
 +++ b/src/main/res/values/strings.xml
-@@ -18,7 +18,7 @@
+@@ -18,7 +18,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
      <string name="foreground_notification_no_devices">Not connected to any device</string>
      <string name="foreground_notification_devices">Connected to: %s</string>
      <string name="foreground_notification_send_clipboard">Send Clipboard</string>
@@ -822,7 +827,7 @@ diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
      <string name="pref_plugin_telephony_desc">Send notifications for incoming calls</string>
      <string name="pref_plugin_battery">Battery report</string>
      <string name="pref_plugin_battery_desc">Periodically report battery status</string>
-@@ -46,11 +46,11 @@
+@@ -46,11 +46,11 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
      <string name="pref_plugin_mpris_desc">Provides a remote control for your media player</string>
      <string name="pref_plugin_runcommand">Run Command</string>
      <string name="pref_plugin_runcommand_desc">Trigger remote commands from your phone or tablet</string>
@@ -836,7 +841,7 @@ diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
      <string name="pref_plugin_notifications_desc">Access your notifications from other devices</string>
      <string name="pref_plugin_receive_notifications">Receive notifications</string>
      <string name="pref_plugin_receive_notifications_desc">Receive notifications from the other device and display them on Android</string>
-@@ -195,7 +195,7 @@
+@@ -195,7 +195,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
      <string name="category_connected_devices">Connected devices</string>
      <string name="category_not_paired_devices">Available devices</string>
      <string name="category_remembered_devices">Remembered devices</string>
@@ -845,7 +850,7 @@ diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
      <string name="device_menu_unpair">Unpair</string>
      <string name="pair_new_device">Pair new device</string>
      <string name="cancel_pairing">Cancel pairing</string>
-@@ -380,7 +380,7 @@
+@@ -380,7 +380,7 @@ SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted
      <string name="no_wifi">You\'re not connected to a Wi-Fi network, so you may not be able to see any devices. Click here to enable Wi-Fi.</string>
      <string name="on_non_trusted_message">Not on a trusted network: autodiscovery is disabled.</string>
      <string name="no_file_browser">There are no file browsers installed.</string>
@@ -856,6 +861,7 @@ diff --git a/src/main/res/values/strings.xml b/src/main/res/values/strings.xml
      <string name="findmyphone_title">Find my phone</string>
 diff --git a/src/test/java/org/kde/kdeconnect/InterlayHubTest.kt b/src/test/java/org/kde/kdeconnect/InterlayHubTest.kt
 new file mode 100644
+index 0000000..7f25ba8
 --- /dev/null
 +++ b/src/test/java/org/kde/kdeconnect/InterlayHubTest.kt
 @@ -0,0 +1,26 @@
