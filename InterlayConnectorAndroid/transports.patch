@@ -745,10 +745,10 @@ index eb36a45..e4aa9e9 100644
  
 diff --git a/src/main/java/org/kde/kdeconnect/plugins/display/ScreenAwakeController.kt b/src/main/java/org/kde/kdeconnect/plugins/display/ScreenAwakeController.kt
 new file mode 100644
-index 0000000..8e30dfb
+index 0000000..105c6f2
 --- /dev/null
 +++ b/src/main/java/org/kde/kdeconnect/plugins/display/ScreenAwakeController.kt
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,225 @@
 +// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 +package org.kde.kdeconnect.plugins.display
 +
@@ -771,8 +771,12 @@ index 0000000..8e30dfb
 +        Off("off"),
 +        Active("active"),
 +        Sleeping("sleeping"),
-+        Locked("locked")
++        Locked("locked"),
++        Unavailable("unavailable")
 +    }
++
++    fun confirmedStatus(requested: Status, held: Boolean): Status =
++        if (requested == Status.Active && !held) Status.Unavailable else requested
 +
 +    var leaseRequested: Boolean = false
 +        private set
@@ -875,6 +879,7 @@ index 0000000..8e30dfb
 +
 +    private val expireRunnable = Runnable {
 +        releaseWakeLock()
++        unregisterReceiver()
 +        report(policy.onLeaseExpiredOrDisconnected())
 +    }
 +
@@ -907,7 +912,7 @@ index 0000000..8e30dfb
 +            }
 +            val status = policy.onLeaseCommand(enabled, power.isInteractive, keyguard.isKeyguardLocked)
 +            syncWakeLock(status, boundedMs)
-+            report(status)
++            report(status, force = true)
 +        }
 +    }
 +
@@ -961,8 +966,9 @@ index 0000000..8e30dfb
 +        receiverRegistered = false
 +    }
 +
-+    private fun report(status: ScreenAwakePolicy.Status) {
-+        if (lastReported != status) {
++    private fun report(requested: ScreenAwakePolicy.Status, force: Boolean = false) {
++        val status = policy.confirmedStatus(requested, wakeLock?.isHeld == true)
++        if (force || lastReported != status) {
 +            lastReported = status
 +            onStateChanged(status)
 +        }
@@ -1045,10 +1051,10 @@ index a789092..98d1df4 100644
                                  androidx.compose.foundation.Image(painterResource(R.drawable.interlay_mark), null, Modifier.size(128.dp))
 diff --git a/src/test/java/org/kde/kdeconnect/DisplayControlTest.kt b/src/test/java/org/kde/kdeconnect/DisplayControlTest.kt
 new file mode 100644
-index 0000000..4797114
+index 0000000..2eaf86d
 --- /dev/null
 +++ b/src/test/java/org/kde/kdeconnect/DisplayControlTest.kt
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,97 @@
 +// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 +package org.kde.kdeconnect
 +
@@ -1060,6 +1066,16 @@ index 0000000..4797114
 +import org.kde.kdeconnect.plugins.display.ScreenAwakePolicy
 +
 +class DisplayControlTest {
++    @Test
++    fun activeRequiresAnAcquiredWakeLock() {
++        val policy = ScreenAwakePolicy()
++        val active = ScreenAwakePolicy.Status.Active
++        assertEquals(ScreenAwakePolicy.Status.Unavailable, policy.confirmedStatus(active, false))
++        assertEquals(active, policy.confirmedStatus(active, true))
++        val locked = ScreenAwakePolicy.Status.Locked
++        assertEquals(locked, policy.confirmedStatus(locked, false))
++    }
++
 +    @Test
 +    fun keepAwakeSeparatesPreventingTimeoutFromWakingAndRespectsManualLock() {
 +        val policy = ScreenAwakePolicy()

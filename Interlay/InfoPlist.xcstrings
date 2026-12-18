@@ -1,0 +1,165 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSBluetoothAlwaysUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interlay uses Bluetooth to connect to your phone, transfer call audio on request and sync call history you choose to share."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interlay utilise le Bluetooth pour connecter votre téléphone, transférer le son des appels sur demande et synchroniser l’historique que vous partagez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interlay nutzt Bluetooth für die Telefonverbindung, die angeforderte Audioübertragung und die Synchronisierung der freigegebenen Anrufliste."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interlay usa Bluetooth para conectar tu teléfono, transferir el audio de las llamadas cuando lo solicites y sincronizar el historial que compartas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interlay usa il Bluetooth per connettere il telefono, trasferire l’audio delle chiamate su richiesta e sincronizzare la cronologia condivisa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interlay は Bluetooth でスマートフォンに接続し、操作に応じて通話音声を転送し、共有を許可した通話履歴を同期します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interlay 通过蓝牙连接手机，按需传输通话音频并同步你选择共享的通话记录。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Interlay usa Bluetooth para conectar o telefone, transferir o áudio das chamadas quando solicitado e sincronizar o histórico compartilhado."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the Mac microphone when you transfer a phone call to this Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser le micro du Mac lorsque vous transférez un appel vers ce Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende das Mac-Mikrofon, wenn du einen Anruf auf diesen Mac überträgst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa el micrófono del Mac al transferir una llamada a este Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa il microfono del Mac quando trasferisci una chiamata a questo Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話をこの Mac に転送するときに Mac のマイクを使用します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将通话转到这台 Mac 时使用 Mac 麦克风。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use o microfone do Mac ao transferir uma chamada para este Mac."
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share a live preview of this Mac’s camera with the paired Android device you choose."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partagez un aperçu en direct de la caméra de ce Mac avec l’appareil Android jumelé de votre choix."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teile die Live-Vorschau der Mac-Kamera mit dem ausgewählten gekoppelten Android-Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparte la vista en directo de la cámara del Mac con el dispositivo Android enlazado que elijas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Condividi l’anteprima in diretta della fotocamera del Mac con il dispositivo Android abbinato che scegli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac のカメラのライブ映像を、選択したペアリング済み Android デバイスと共有します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与所选已配对的 Android 设备共享这台 Mac 的摄像头实时预览。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartilhe uma prévia ao vivo da câmera deste Mac com o dispositivo Android emparelhado que você escolher."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -53,6 +53,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     var calls: [CallEntry] = []
     var isSyncingCalls = false
     var callSyncMessage: String?
+    var supportsDial = false
     var directCallHistory = false
     var nextCallSync = Date.distantPast
     var onSyncCalls: ((_ automatic: Bool) -> Void)?
@@ -330,6 +331,7 @@ extension DeviceViewModel {
             ]
         )
         phone.onRemoteInput = { _ in true }
+        phone.supportsDial = true
         phone.contacts = mockBook
         phone.calls = [
             CallEntry(date: now.addingTimeInterval(-540), kind: .missed, number: anwar),

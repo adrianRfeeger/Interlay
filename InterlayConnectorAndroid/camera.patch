@@ -1,0 +1,646 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -266,6 +266,9 @@
+ }
+ 
+ dependencies {
++    implementation("androidx.camera:camera-camera2:1.4.2")
++    implementation("androidx.camera:camera-lifecycle:1.4.2")
++    implementation("androidx.camera:camera-view:1.4.2")
+     // It has a bug that causes a crash when using PosixFilePermission and minSdk < 26.
+     // It has been used in SSHD Core.
+     // We have taken a workaround to fix it.
+diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -483,6 +483,9 @@
+                 <action android:name="android.service.controls.ControlsProviderService" />
+             </intent-filter>
+         </service>
++        <activity android:name="org.kde.kdeconnect.plugins.camerapreview.CameraPreviewActivity"
++            android:exported="false" android:excludeFromRecents="true"
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+         <activity
+             android:name="org.kde.kdeconnect.plugins.display.DisplayActivity"
+             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+diff --git a/src/main/java/org/kde/kdeconnect/Device.kt b/src/main/java/org/kde/kdeconnect/Device.kt
+--- a/src/main/java/org/kde/kdeconnect/Device.kt
++++ b/src/main/java/org/kde/kdeconnect/Device.kt
+@@ -553,6 +553,12 @@
+         }
+ 
+         val success = links.any { link ->
++            // A queued preview must never fall back to a Bluetooth link.
++            if (np.type == "interlay.camera.preview" &&
++                (!isPaired || link !is org.kde.kdeconnect.backends.lan.LanLink ||
++                    org.kde.kdeconnect.backends.lan.LanLinkProvider.activeRoutes.value[deviceId] != np.getString("route"))) {
++                return@any false
++            }
+             try {
+                 link.sendPacket(np, callback, sendPayloadFromSameThread)
+             } catch (e: IOException) {
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/camerapreview/CameraPreviewActivity.kt b/src/main/java/org/kde/kdeconnect/plugins/camerapreview/CameraPreviewActivity.kt
+new file mode 100644
+index 0000000..c866de4
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/camerapreview/CameraPreviewActivity.kt
+@@ -0,0 +1,261 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect.plugins.camerapreview
++
++import android.Manifest
++import android.app.KeyguardManager
++import android.content.pm.PackageManager
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
++import android.graphics.Color
++import android.graphics.Matrix
++import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
++import android.util.Base64
++import android.util.Size
++import android.view.Gravity
++import android.view.WindowManager
++import android.widget.*
++import androidx.activity.ComponentActivity
++import androidx.activity.OnBackPressedCallback
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.camera.core.*
++import androidx.camera.lifecycle.ProcessCameraProvider
++import androidx.camera.view.PreviewView
++import androidx.core.content.ContextCompat
++import androidx.lifecycle.Lifecycle
++import org.kde.kdeconnect.KdeConnect
++import org.kde.kdeconnect_tp.R
++import java.io.ByteArrayOutputStream
++import java.util.concurrent.Executors
++import java.util.concurrent.atomic.AtomicInteger
++
++class CameraPreviewActivity : ComponentActivity() {
++    private lateinit var plugin: CameraPreviewPlugin
++    private lateinit var request: PreviewOffer
++    private lateinit var label: TextView
++    private lateinit var start: Button
++    private lateinit var flip: Button
++    private lateinit var surface: FrameLayout
++    private val main = Handler(Looper.getMainLooper())
++    private val worker = Executors.newSingleThreadExecutor()
++    private var provider: ProcessCameraProvider? = null
++    private var analysis: ImageAnalysis? = null
++    private var preview: Preview? = null
++    private val pending = AtomicInteger()
++    private var front = false
++    private var closed = false
++    private var ready = false
++    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
++        if (!it) fail() else main.post { if (usable()) begin() else stopPreview() }
++    }
++    private fun usable() = !closed && ::request.isInitialized && plugin.valid(request) &&
++        plugin.viewer === this && !getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked
++
++    private val monitor = object : Runnable {
++        override fun run() {
++            if (!usable()) stopPreview() else main.postDelayed(this, 500L)
++        }
++    }
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
++        plugin = KdeConnect.getInstance().getDevicePlugin<CameraPreviewPlugin>(intent.getStringExtra("device"))
++            ?: return finish()
++        request = plugin.offer?.takeIf { it.token == intent.getStringExtra("token") && !it.approved }
++            ?: return finish()
++        if (plugin.viewer != null) return finish()
++        plugin.viewer = this
++        val sending = request.source == "android"
++        val panel = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            gravity = Gravity.CENTER
++            setBackgroundColor(Color.BLACK)
++            setOnApplyWindowInsetsListener { view, insets ->
++                @Suppress("DEPRECATION")
++                view.setPadding(20, insets.systemWindowInsetTop + 12, 20, insets.systemWindowInsetBottom + 12)
++                insets
++            }
++        }
++        label = TextView(this).apply {
++            text = getString(if (sending) R.string.interlay_camera_send else R.string.interlay_camera_receive, plugin.peerName)
++            setTextColor(Color.WHITE)
++            textSize = 18f
++            gravity = Gravity.CENTER
++        }
++        panel.addView(label)
++        surface = FrameLayout(this)
++        panel.addView(surface, LinearLayout.LayoutParams(-1, 0, 1f))
++        start = Button(this).apply {
++            setText(R.string.interlay_camera_start)
++            setOnClickListener {
++                isEnabled = false
++                if (!usable()) stopPreview()
++                else if (sending && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
++                    permission.launch(Manifest.permission.CAMERA)
++                else begin()
++            }
++        }
++        panel.addView(start)
++        flip = Button(this).apply {
++            setText(R.string.interlay_camera_switch)
++            visibility = android.view.View.GONE
++            setOnClickListener { front = !front; bindCamera() }
++        }
++        panel.addView(flip)
++        panel.addView(Button(this).apply {
++            setText(R.string.interlay_camera_stop)
++            setOnClickListener { stopPreview() }
++        })
++        setContentView(panel)
++        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
++            override fun handleOnBackPressed() = stopPreview()
++        })
++        main.post(monitor)
++    }
++
++    private fun begin() {
++        if (!usable() || request.approved) return
++        request.approve()
++        start.visibility = android.view.View.GONE
++        label.text = getString(R.string.interlay_camera_live, plugin.peerName)
++        label.setTextColor(Color.rgb(255, 125, 125))
++        if (request.source == "mac") {
++            surface.addView(ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER })
++            signalReady()
++        } else {
++            surface.addView(PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER })
++            val future = ProcessCameraProvider.getInstance(this)
++            future.addListener({
++                if (!usable()) return@addListener
++                runCatching {
++                    provider = future.get()
++                    front = !provider!!.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
++                    if (!front && provider!!.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {
++                        flip.visibility = android.view.View.VISIBLE
++                    }
++                    bindCamera()
++                }.onFailure { fail() }
++            }, ContextCompat.getMainExecutor(this))
++        }
++    }
++
++    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
++        super.onConfigurationChanged(newConfig)
++        if (::surface.isInitialized) surface.post {
++            surface.display?.let { analysis?.targetRotation = it.rotation }
++        }
++    }
++
++    private fun signalReady() {
++        if (ready) return
++        ready = true
++        plugin.send(request, "ready")
++    }
++
++    private fun unbind() {
++        preview?.let { provider?.unbind(it) }
++        analysis?.let { provider?.unbind(it) }
++        preview = null
++        analysis = null
++    }
++
++    @Suppress("DEPRECATION")
++    private fun bindCamera() {
++        if (!usable()) return stopPreview()
++        unbind()
++        val view = surface.getChildAt(0) as PreviewView
++        val live = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
++        val frames = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))
++            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
++        preview = live
++        analysis = frames
++        frames.setAnalyzer(worker) { frame ->
++            try {
++                val seq = pending.getAndSet(0)
++                if (seq == 0) return@setAnalyzer
++                val bitmap = frame.toBitmap()
++                val scale = minOf(1f, 640f / maxOf(bitmap.width, bitmap.height))
++                val matrix = Matrix().apply { postScale(scale, scale); postRotate(frame.imageInfo.rotationDegrees.toFloat()) }
++                val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
++                val bytes = ByteArrayOutputStream()
++                check(rotated.compress(Bitmap.CompressFormat.JPEG, 65, bytes) && bytes.size() <= 196608)
++                val image = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
++                main.post {
++                    if (usable() && analysis === frames) plugin.send(request, "frame", seq, image)
++                    else if (!closed) pending.compareAndSet(0, seq)
++                }
++            } catch (_: Exception) { main.post { fail() } }
++            finally { frame.close() }
++        }
++        try {
++            val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
++            val camera = provider!!.bindToLifecycle(this, selector, live, frames)
++            camera.cameraInfo.cameraState.observe(this) {
++                if (analysis === frames && it.error != null) fail()
++            }
++            signalReady()
++        } catch (_: Exception) { fail() }
++    }
++
++    internal fun receive(seq: Int, jpeg: String) {
++        if (!usable() || !ready || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return stopPreview()
++        if (request.source == "android") {
++            if (!pending.compareAndSet(0, seq)) stopPreview()
++            return
++        }
++        if (jpeg.length !in 1..262144 || !pending.compareAndSet(0, seq)) return fail()
++        worker.execute {
++            val frame = decodePreview(jpeg)
++            main.post {
++                if (!usable()) return@post
++                if (frame == null) return@post fail()
++                (surface.getChildAt(0) as ImageView).setImageBitmap(frame)
++                pending.set(0)
++                plugin.send(request, "ack", seq)
++            }
++        }
++    }
++
++    private fun fail() {
++        if (!closed) Toast.makeText(this, R.string.interlay_camera_error, Toast.LENGTH_LONG).show()
++        stopPreview()
++    }
++
++    private fun stopPreview() {
++        if (::plugin.isInitialized && plugin.viewer === this) plugin.finishPreview()
++        else closePreview()
++    }
++
++    internal fun closePreview() {
++        if (closed) return
++        closed = true
++        main.removeCallbacks(monitor)
++        unbind()
++        worker.shutdown()
++        if (::surface.isInitialized) surface.removeAllViews()
++        finish()
++    }
++
++    override fun onPause() {
++        if (::request.isInitialized && request.approved) stopPreview()
++        super.onPause()
++    }
++
++    override fun onStop() {
++        stopPreview()
++        super.onStop()
++    }
++}
++
++internal fun decodePreview(jpeg: String): Bitmap? = runCatching {
++    require(jpeg.length in 1..262144)
++    val data = Base64.decode(jpeg, Base64.NO_WRAP)
++    require(data.size >= 4 && data[0] == 0xff.toByte() && data[1] == 0xd8.toByte() &&
++        data[data.size - 2] == 0xff.toByte() && data.last() == 0xd9.toByte())
++    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
++    require((bounds.outMimeType == null || bounds.outMimeType == "image/jpeg") && bounds.outWidth in 1..640 && bounds.outHeight in 1..640)
++    BitmapFactory.decodeByteArray(data, 0, data.size)
++}.getOrNull()
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/camerapreview/CameraPreviewPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/camerapreview/CameraPreviewPlugin.kt
+new file mode 100644
+index 0000000..de0025d
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/camerapreview/CameraPreviewPlugin.kt
+@@ -0,0 +1,130 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect.plugins.camerapreview
++
++import android.content.Intent
++import android.os.Handler
++import android.os.Looper
++import android.widget.Toast
++import org.kde.kdeconnect.NetworkPacket
++import org.kde.kdeconnect.backends.lan.LanLinkProvider
++import org.kde.kdeconnect.plugins.Plugin
++import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
++import org.kde.kdeconnect_tp.R
++import java.util.UUID
++
++internal class PreviewOffer(val token: String, val source: String, val route: String) {
++    var approved = false
++        private set
++    private var next = 1
++
++    fun approve() { approved = true }
++    fun accept(id: String, action: String, sequence: Int): Boolean {
++        if (!approved || id != token || sequence != next ||
++            action != (if (source == "android") "pull" else "frame")) return false
++        next++
++        return true
++    }
++
++    companion object {
++        fun parse(token: String, source: String, route: String?): PreviewOffer? {
++            if (route != "Network" && route != "USB") return null
++            if (source != "android" && source != "mac") return null
++            if (token.length != 36 || runCatching { UUID.fromString(token).toString() }.getOrNull() != token) return null
++            return PreviewOffer(token, source, route)
++        }
++    }
++}
++
++@LoadablePlugin
++class CameraPreviewPlugin : Plugin() {
++    override val displayName get() = context.getString(R.string.interlay_camera_title)
++    override val description get() = context.getString(R.string.interlay_camera_info)
++    override val supportedPacketTypes = arrayOf("interlay.camera.preview")
++    override val outgoingPacketTypes = arrayOf("interlay.camera.preview")
++    private val main = Handler(Looper.getMainLooper())
++    private val route get() = LanLinkProvider.activeRoutes.value[device.deviceId]
++    private val available get() = !closed && device.isPaired && device.isReachable
++    @Volatile private var closed = true
++    internal var offer: PreviewOffer? = null
++        private set
++    internal var viewer: CameraPreviewActivity? = null
++    internal val peerName get() = device.name
++    private val expire = Runnable { finishPreview() }
++
++    override fun onCreate() { closed = false }
++    override fun onDestroy() {
++        closed = true
++        main.post { finishPreview(false) }
++    }
++
++    override fun getUiMenuEntries() = listOf(PluginUiMenuEntry(displayName) { parent ->
++        val request = offer
++        if (request == null || !available || viewer != null) {
++            Toast.makeText(parent, R.string.interlay_camera_info, Toast.LENGTH_LONG).show()
++        } else {
++            parent.startActivity(Intent(parent, CameraPreviewActivity::class.java)
++                .putExtra("device", device.deviceId).putExtra("token", request.token))
++        }
++    })
++
++    override fun onPacketReceived(np: NetworkPacket): Boolean {
++        if (closed || np.type != supportedPacketTypes.first()) return false
++        main.post {
++            if (!available) return@post
++            val token = np.getString("token")
++            val action = np.getString("action")
++            if (action == "offer") {
++                val request = PreviewOffer.parse(token, np.getString("source"), route) ?: return@post
++                if (offer != null) return@post
++                offer = request
++                main.postDelayed(expire, 45000L)
++                return@post
++            }
++            val request = offer ?: return@post
++            if (request.token != token) return@post
++            if (action == "stop" || route != request.route) {
++                finishPreview(false)
++                return@post
++            }
++            val seq = np.getInt("seq", 0)
++            if (!request.accept(token, action, seq)) return@post
++            main.removeCallbacks(expire)
++            main.postDelayed(expire, 12000L)
++            viewer?.receive(seq, np.getString("jpeg"))
++        }
++        return true
++    }
++
++    internal fun valid(request: PreviewOffer) = available && offer === request && route == request.route
++
++    internal fun send(request: PreviewOffer, action: String, seq: Int = 0, image: String? = null) {
++        if (!valid(request) || !request.approved) return
++        if (action == "ready") {
++            main.removeCallbacks(expire)
++            main.postDelayed(expire, 12000L)
++        }
++        device.sendPacket(NetworkPacket(outgoingPacketTypes.first()).apply {
++            this["action"] = action
++            this["token"] = request.token
++            this["route"] = request.route
++            this["seq"] = seq
++            if (image != null) this["jpeg"] = image
++        })
++    }
++
++    internal fun finishPreview(notify: Boolean = true) {
++        main.removeCallbacks(expire)
++        val request = offer ?: return
++        if (notify && valid(request)) {
++            device.sendPacket(NetworkPacket(outgoingPacketTypes.first()).apply {
++                this["action"] = "stop"
++                this["token"] = request.token
++                this["route"] = request.route
++            })
++        }
++        offer = null
++        val active = viewer
++        viewer = null
++        active?.closePreview()
++    }
++}
+diff --git a/src/main/res/values/interlay_camera.xml b/src/main/res/values/interlay_camera.xml
+new file mode 100644
+index 0000000..7e7afff
+--- /dev/null
++++ b/src/main/res/values/interlay_camera.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="interlay_camera_title">Camera preview</string>
++    <string name="interlay_camera_info">Open Screens &amp; Input on your Mac and choose a camera first.</string>
++    <string name="interlay_camera_send">Share this camera with %1$s?</string>
++    <string name="interlay_camera_receive">View the camera from %1$s?</string>
++    <string name="interlay_camera_start">Start preview</string>
++    <string name="interlay_camera_live">Live camera · %1$s</string>
++    <string name="interlay_camera_switch">Switch camera</string>
++    <string name="interlay_camera_stop">Stop</string>
++    <string name="interlay_camera_error">Preview unavailable. Check camera access and the connection.</string>
++</resources>
+diff --git a/src/main/res/values-de/interlay_camera.xml b/src/main/res/values-de/interlay_camera.xml
+new file mode 100644
+index 0000000..4dd1d06
+--- /dev/null
++++ b/src/main/res/values-de/interlay_camera.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="interlay_camera_title">Kameravorschau</string>
++    <string name="interlay_camera_info">Öffne auf dem Mac Bildschirme und Eingabe und wähle eine Kamera.</string>
++    <string name="interlay_camera_send">Diese Kamera mit %1$s teilen?</string>
++    <string name="interlay_camera_receive">Kamera von %1$s anzeigen?</string>
++    <string name="interlay_camera_start">Vorschau starten</string>
++    <string name="interlay_camera_live">Live-Kamera · %1$s</string>
++    <string name="interlay_camera_switch">Kamera wechseln</string>
++    <string name="interlay_camera_stop">Stoppen</string>
++    <string name="interlay_camera_error">Vorschau nicht verfügbar. Prüfe Kamerazugriff und Verbindung.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-es/interlay_camera.xml b/src/main/res/values-es/interlay_camera.xml
+new file mode 100644
+index 0000000..07db0ec
+--- /dev/null
++++ b/src/main/res/values-es/interlay_camera.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="interlay_camera_title">Vista previa de la cámara</string>
++    <string name="interlay_camera_info">Abre Pantallas y entrada en el Mac y elige una cámara.</string>
++    <string name="interlay_camera_send">¿Compartir esta cámara con %1$s?</string>
++    <string name="interlay_camera_receive">¿Ver la cámara de %1$s?</string>
++    <string name="interlay_camera_start">Iniciar vista previa</string>
++    <string name="interlay_camera_live">Cámara en directo · %1$s</string>
++    <string name="interlay_camera_switch">Cambiar cámara</string>
++    <string name="interlay_camera_stop">Detener</string>
++    <string name="interlay_camera_error">Vista previa no disponible. Comprueba la conexión y el acceso a la cámara.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-fr/interlay_camera.xml b/src/main/res/values-fr/interlay_camera.xml
+new file mode 100644
+index 0000000..b214ead
+--- /dev/null
++++ b/src/main/res/values-fr/interlay_camera.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="interlay_camera_title">Aperçu de la caméra</string>
++    <string name="interlay_camera_info">Sur le Mac, ouvrez Écrans et saisie et choisissez une caméra.</string>
++    <string name="interlay_camera_send">Partager cette caméra avec %1$s ?</string>
++    <string name="interlay_camera_receive">Voir la caméra de %1$s ?</string>
++    <string name="interlay_camera_start">Démarrer l’aperçu</string>
++    <string name="interlay_camera_live">Caméra en direct · %1$s</string>
++    <string name="interlay_camera_switch">Changer de caméra</string>
++    <string name="interlay_camera_stop">Arrêter</string>
++    <string name="interlay_camera_error">Aperçu indisponible. Vérifiez l’accès à la caméra et la connexion.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-it/interlay_camera.xml b/src/main/res/values-it/interlay_camera.xml
+new file mode 100644
+index 0000000..e4ab029
+--- /dev/null
++++ b/src/main/res/values-it/interlay_camera.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="interlay_camera_title">Anteprima fotocamera</string>
++    <string name="interlay_camera_info">Apri Schermi e input sul Mac e scegli una fotocamera.</string>
++    <string name="interlay_camera_send">Condividere questa fotocamera con %1$s?</string>
++    <string name="interlay_camera_receive">Vedere la fotocamera di %1$s?</string>
++    <string name="interlay_camera_start">Avvia anteprima</string>
++    <string name="interlay_camera_live">Fotocamera in diretta · %1$s</string>
++    <string name="interlay_camera_switch">Cambia fotocamera</string>
++    <string name="interlay_camera_stop">Interrompi</string>
++    <string name="interlay_camera_error">Anteprima non disponibile. Verifica la connessione e l’accesso alla fotocamera.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-ja/interlay_camera.xml b/src/main/res/values-ja/interlay_camera.xml
+new file mode 100644
+index 0000000..128ce4a
+--- /dev/null
++++ b/src/main/res/values-ja/interlay_camera.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="interlay_camera_title">カメラプレビュー</string>
++    <string name="interlay_camera_info">Mac で「画面と入力」を開き、カメラを選択してください。</string>
++    <string name="interlay_camera_send">このカメラを %1$s と共有しますか？</string>
++    <string name="interlay_camera_receive">%1$s のカメラを表示しますか？</string>
++    <string name="interlay_camera_start">プレビューを開始</string>
++    <string name="interlay_camera_live">ライブカメラ · %1$s</string>
++    <string name="interlay_camera_switch">カメラを切り替え</string>
++    <string name="interlay_camera_stop">停止</string>
++    <string name="interlay_camera_error">プレビューできません。カメラの権限と接続を確認してください。</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-pt-rBR/interlay_camera.xml b/src/main/res/values-pt-rBR/interlay_camera.xml
+new file mode 100644
+index 0000000..f2b5c8b
+--- /dev/null
++++ b/src/main/res/values-pt-rBR/interlay_camera.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="interlay_camera_title">Prévia da câmera</string>
++    <string name="interlay_camera_info">Abra Telas e entrada no Mac e escolha uma câmera.</string>
++    <string name="interlay_camera_send">Compartilhar esta câmera com %1$s?</string>
++    <string name="interlay_camera_receive">Ver a câmera de %1$s?</string>
++    <string name="interlay_camera_start">Iniciar prévia</string>
++    <string name="interlay_camera_live">Câmera ao vivo · %1$s</string>
++    <string name="interlay_camera_switch">Trocar câmera</string>
++    <string name="interlay_camera_stop">Parar</string>
++    <string name="interlay_camera_error">Prévia indisponível. Confira a conexão e o acesso à câmera.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-zh-rCN/interlay_camera.xml b/src/main/res/values-zh-rCN/interlay_camera.xml
+new file mode 100644
+index 0000000..e32c5e0
+--- /dev/null
++++ b/src/main/res/values-zh-rCN/interlay_camera.xml
+@@ -0,0 +1,11 @@
++<resources>
++    <string name="interlay_camera_title">相机预览</string>
++    <string name="interlay_camera_info">在 Mac 上打开“屏幕与输入”，然后选择摄像头。</string>
++    <string name="interlay_camera_send">与 %1$s 共享此相机？</string>
++    <string name="interlay_camera_receive">查看 %1$s 的摄像头？</string>
++    <string name="interlay_camera_start">开始预览</string>
++    <string name="interlay_camera_live">实时相机 · %1$s</string>
++    <string name="interlay_camera_switch">切换相机</string>
++    <string name="interlay_camera_stop">停止</string>
++    <string name="interlay_camera_error">无法预览。请检查相机权限和连接。</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/test/java/org/kde/kdeconnect/CameraPreviewTest.kt b/src/test/java/org/kde/kdeconnect/CameraPreviewTest.kt
+new file mode 100644
+index 0000000..6ae8ffa
+--- /dev/null
++++ b/src/test/java/org/kde/kdeconnect/CameraPreviewTest.kt
+@@ -0,0 +1,52 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect
++
++import java.awt.image.BufferedImage
++import javax.imageio.ImageIO
++import android.util.Base64
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import org.junit.Assert.*
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.kde.kdeconnect.plugins.camerapreview.PreviewOffer
++import org.kde.kdeconnect.plugins.camerapreview.decodePreview
++import java.io.ByteArrayOutputStream
++import java.util.UUID
++
++@RunWith(AndroidJUnit4::class)
++class CameraPreviewTest {
++    @Test fun requiresApprovalAndOrderedFramesOnSupportedRoutes() {
++        val token = UUID.randomUUID().toString()
++        for (route in listOf(null, "Bluetooth", "Local")) {
++            assertNull(PreviewOffer.parse(token, "android", route))
++        }
++        assertNull(PreviewOffer.parse("bad", "android", "USB"))
++        assertNull(PreviewOffer.parse(token, "invalid", "Network"))
++        for ((source, route) in listOf("android" to "USB", "mac" to "Network")) {
++            val offer = checkNotNull(PreviewOffer.parse(token, source, route))
++            val action = if (source == "android") "pull" else "frame"
++            assertFalse(offer.accept(token, action, 1))
++            offer.approve()
++            assertFalse(offer.accept(UUID.randomUUID().toString(), action, 1))
++            assertFalse(offer.accept(token, action, 2))
++            assertFalse(offer.accept(token, if (action == "pull") "frame" else "pull", 1))
++            assertTrue(offer.accept(token, action, 1))
++            assertFalse(offer.accept(token, action, 1))
++            assertTrue(offer.accept(token, action, 2))
++        }
++    }
++
++    @Test fun decodesOnlySmallJpegs() {
++        fun image(width: Int, format: String): String {
++            val bitmap = BufferedImage(width, 24, BufferedImage.TYPE_INT_RGB)
++            val bytes = ByteArrayOutputStream()
++            check(ImageIO.write(bitmap, format, bytes))
++            return Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
++        }
++        assertNotNull(decodePreview(image(640, "jpeg")))
++        assertNull(decodePreview(image(641, "jpeg")))
++        assertNull(decodePreview(image(64, "png")))
++        assertNull(decodePreview("A".repeat(262145)))
++        assertNull(decodePreview("broken"))
++    }
++}

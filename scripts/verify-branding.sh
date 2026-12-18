@@ -74,15 +74,19 @@ def main() -> int:
     root = pathlib.Path(__file__).resolve().parent.parent
     os.chdir(root)
     term = derive_baseline_term(root)
-    # Match all case/compound variants while excluding English "linear" + "o..." (e.g. LinearOutSlowIn).
+    # Exclude unrelated words beginning with the English adjective "linear".
     pattern = re.compile(rb"(?<![lL][iI])" + re.escape(term.encode("utf-8")), re.IGNORECASE)
     failures: list[str] = []
 
     if term in root.name.lower():
         failures.append(f"checkout directory match: {root.name}")
 
-    tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
-    for rel in tracked:
+    # Include newly created code and patch files before they are staged.
+    sources = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        text=True,
+    ).split("\0")[:-1]
+    for rel in sources:
         if term in rel.lower():
             failures.append(f"tracked path match: {rel}")
         p = root / rel
@@ -122,7 +126,7 @@ def main() -> int:
             print(f"  - {item}", file=sys.stderr)
         return 1
 
-    print(f"Branding verification passed: 0 legacy matches across {len(tracked)} tracked files"
+    print(f"Branding verification passed: 0 legacy matches across {len(sources)} source paths"
           + (f" and {len(sys.argv) - 1} package target(s)." if len(sys.argv) > 1 else "."))
     return 0
 

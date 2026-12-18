@@ -1,0 +1,380 @@
+diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -70,6 +70,10 @@
+ 
+     <queries>
+         <intent>
++            <action android:name="android.intent.action.DIAL" />
++            <data android:scheme="tel" />
++        </intent>
++        <intent>
+             <action android:name="android.intent.action.MAIN" />
+             <category android:name="android.intent.category.LAUNCHER" />
+         </intent>
+diff --git a/src/test/java/org/kde/kdeconnect/DialPromptTest.kt b/src/test/java/org/kde/kdeconnect/DialPromptTest.kt
+new file mode 100644
+index 0000000..989139c
+--- /dev/null
++++ b/src/test/java/org/kde/kdeconnect/DialPromptTest.kt
+@@ -0,0 +1,64 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect
++
++import android.app.Application
++import android.app.NotificationManager
++import android.content.Intent
++import android.content.pm.ActivityInfo
++import android.content.pm.ResolveInfo
++import android.net.Uri
++import android.os.Looper
++import androidx.test.core.app.ApplicationProvider
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.slot
++import java.util.UUID
++import java.util.concurrent.TimeUnit
++import org.junit.Assert.*
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.kde.kdeconnect.plugins.telephony.DialPlugin
++import org.robolectric.Shadows.shadowOf
++
++@RunWith(AndroidJUnit4::class)
++class DialPromptTest {
++    @Test fun notificationOnlyOpensDiallerAndExpiresOnTimeoutOrDisconnect() {
++        val app = ApplicationProvider.getApplicationContext<Application>()
++        val manager = app.getSystemService(NotificationManager::class.java)!!
++        val response = slot<NetworkPacket>()
++        val peer = mockk<Device>(relaxed = true) {
++            every { deviceId } returns "testMac"
++            every { name } returns "Test Mac"
++            every { isPaired } returns true
++            every { isReachable } returns true
++            every { sendPacket(capture(response)) } returns Unit
++        }
++        val plugin = DialPlugin().apply { setContext(app, peer); onCreate() }
++        val number = "+12025550146"
++        val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
++        shadowOf(app.packageManager).addResolveInfoForIntent(intent, ResolveInfo().apply {
++            activityInfo = ActivityInfo().apply { packageName = "test.phone"; name = "Dial" }
++        })
++        fun send() {
++            val id = UUID.randomUUID().toString()
++            assertTrue(plugin.onPacketReceived(NetworkPacket("interlay.calls.dial").apply {
++                this["requestId"] = id
++                this["number"] = number
++            }))
++            assertEquals(id, response.captured.getString("requestId"))
++            assertEquals("posted", response.captured.getString("status"))
++        }
++        fun prompts() = manager.activeNotifications.filter { it.tag == "testMac" }
++        send()
++        val pending = prompts().single().notification.contentIntent
++        val saved = shadowOf(pending).savedIntent
++        assertEquals(Intent.ACTION_DIAL, saved.action)
++        assertEquals(number, saved.data?.schemeSpecificPart)
++        shadowOf(Looper.getMainLooper()).idleFor(61, TimeUnit.SECONDS)
++        assertTrue(prompts().isEmpty())
++        send()
++        plugin.onDestroy()
++        assertTrue(prompts().isEmpty())
++    }
++}
+diff --git a/src/test/java/org/kde/kdeconnect/DialPromptTest.kt b/src/test/java/org/kde/kdeconnect/DialPromptTest.kt
+new file mode 100644
+index 0000000..329ff2f
+--- /dev/null
++++ b/src/test/java/org/kde/kdeconnect/DialPromptTest.kt
+@@ -0,0 +1,88 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect
++
++import android.app.Application
++import android.app.NotificationManager
++import android.content.ContextWrapper
++import android.content.res.Resources
++import android.content.Intent
++import android.content.pm.ActivityInfo
++import android.content.pm.ResolveInfo
++import android.net.Uri
++import android.os.Looper
++import androidx.test.core.app.ApplicationProvider
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.slot
++import java.util.UUID
++import java.util.concurrent.TimeUnit
++import org.junit.Assert.*
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.kde.kdeconnect.plugins.telephony.DialPlugin
++import org.robolectric.Shadows.shadowOf
++
++@RunWith(AndroidJUnit4::class)
++class DialPromptTest {
++    @Test fun notificationOnlyOpensDiallerAndExpiresOnTimeoutOrDisconnect() {
++        val app = ApplicationProvider.getApplicationContext<Application>()
++        val manager = app.getSystemService(NotificationManager::class.java)!!
++        val response = slot<NetworkPacket>()
++        val peer = mockk<Device>(relaxed = true) {
++            every { deviceId } returns "testMac"
++            every { name } returns "Test Mac"
++            every { isPaired } returns true
++            every { isReachable } returns true
++            every { sendPacket(capture(response)) } returns Unit
++        }
++        // JVM tests run without the app resource table.
++        val strings = mockk<Resources>(relaxed = true) {
++            every { getString(any()) } returns "Dial"
++            every { getString(any(), *anyVararg()) } returns "Review number"
++        }
++        val context = object : ContextWrapper(app) {
++            override fun getResources() = strings
++        }
++        val plugin = DialPlugin().apply { setContext(context, peer); onCreate() }
++        val number = "+12025550146"
++        val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
++        shadowOf(app.packageManager).addResolveInfoForIntent(intent, ResolveInfo().apply {
++            activityInfo = ActivityInfo().apply { packageName = "test.phone"; name = "Dial" }
++        })
++        fun send() {
++            val id = UUID.randomUUID().toString()
++            assertTrue(plugin.onPacketReceived(NetworkPacket("interlay.calls.dial").apply {
++                this["requestId"] = id
++                this["number"] = number
++            }))
++            assertEquals(id, response.captured.getString("requestId"))
++            assertEquals("posted", response.captured.getString("status"))
++        }
++        fun prompts() = manager.activeNotifications.filter { it.tag == "testMac" }
++        send()
++        val pending = prompts().single().notification.contentIntent
++        val saved = shadowOf(pending).savedIntent
++        assertEquals(Intent.ACTION_DIAL, saved.action)
++        assertEquals(number, saved.data?.schemeSpecificPart)
++        shadowOf(Looper.getMainLooper()).idleFor(61, TimeUnit.SECONDS)
++        assertTrue(prompts().isEmpty())
++        send()
++        plugin.onDestroy()
++        assertTrue(prompts().isEmpty())
++        val request = NetworkPacket("interlay.calls.dial").apply {
++            this["requestId"] = UUID.randomUUID().toString()
++            this["number"] = number
++        }
++        assertFalse(plugin.onPacketReceived(request))
++        plugin.onCreate()
++        assertTrue(prompts().isEmpty())
++        every { peer.isPaired } returns false
++        assertFalse(plugin.onPacketReceived(request))
++        every { peer.isPaired } returns true
++        shadowOf(manager).setNotificationsEnabled(false)
++        assertTrue(plugin.onPacketReceived(request))
++        assertEquals("blocked", response.captured.getString("status"))
++        assertTrue(prompts().isEmpty())
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/telephony/DialPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/telephony/DialPlugin.kt
+new file mode 100644
+index 0000000..aafdb9d
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/telephony/DialPlugin.kt
+@@ -0,0 +1,87 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect.plugins.telephony
++
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.Intent
++import android.net.Uri
++import android.os.Build
++import androidx.core.app.NotificationCompat
++import androidx.core.app.NotificationManagerCompat
++import org.kde.kdeconnect.NetworkPacket
++import org.kde.kdeconnect.helpers.NotificationHelper
++import org.kde.kdeconnect.plugins.Plugin
++import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
++import org.kde.kdeconnect_tp.R
++
++internal object DialPolicy {
++    fun accepts(number: String) = number.matches(Regex("""\+?[0-9]{1,15}"""))
++}
++
++@LoadablePlugin
++class DialPlugin : Plugin() {
++    override val displayName get() = context.getString(R.string.interlay_dial)
++    override val description get() = context.getString(R.string.interlay_dial_summary)
++    override val supportedPacketTypes = arrayOf("interlay.calls.dial")
++    override val outgoingPacketTypes = arrayOf("interlay.calls.dial.result")
++    private val notificationId = 7418
++    private var closed = true
++    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
++    private var pending: PendingIntent? = null
++    private val expire = Runnable { clearPrompt() }
++
++    @Synchronized
++    private fun clearPrompt() {
++        handler.removeCallbacks(expire)
++        pending?.cancel()
++        pending = null
++        NotificationManagerCompat.from(context).cancel(device.deviceId, notificationId)
++    }
++
++    @Synchronized
++    override fun onCreate() { closed = false }
++
++    @Synchronized
++    override fun onDestroy() {
++        closed = true
++        clearPrompt()
++    }
++
++    @Synchronized
++    override fun onPacketReceived(np: NetworkPacket): Boolean {
++        if (closed || !device.isPaired || !device.isReachable || np.type != supportedPacketTypes.first()) return false
++        val id = np.getString("requestId")
++        val number = np.getString("number")
++        if (id.length != 36 || !DialPolicy.accepts(number)) return false
++        val result = try { prompt(number) } catch (_: SecurityException) { "blocked" }
++        device.sendPacket(NetworkPacket(outgoingPacketTypes.first()).apply {
++            this["requestId"] = id
++            this["status"] = result
++        })
++        return true
++    }
++
++    @Suppress("MissingPermission")
++    private fun prompt(number: String): String {
++        val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
++        if (intent.resolveActivity(context.packageManager) == null) return "unsupported"
++        val manager = NotificationManagerCompat.from(context)
++        val channel = NotificationHelper.Channels.DEFAULT
++        if (!manager.areNotificationsEnabled()) return "blocked"
++        if (Build.VERSION.SDK_INT >= 26 &&
++            manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return "blocked"
++        clearPrompt()
++        val open = PendingIntent.getActivity(context, device.deviceId.hashCode(), intent,
++            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_CANCEL_CURRENT)
++        pending = open
++        handler.postDelayed(expire, 60000L)
++        val notification = NotificationCompat.Builder(context, channel)
++            .setSmallIcon(R.drawable.ic_notification)
++            .setContentTitle(displayName)
++            .setContentText(context.getString(R.string.interlay_dial_prompt, device.name, number))
++            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
++            .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(60000L).build()
++        manager.notify(device.deviceId, notificationId, notification)
++        return "posted"
++    }
++}
+diff --git a/src/test/java/org/kde/kdeconnect/DialPolicyTest.kt b/src/test/java/org/kde/kdeconnect/DialPolicyTest.kt
+new file mode 100644
+index 0000000..722ee95
+--- /dev/null
++++ b/src/test/java/org/kde/kdeconnect/DialPolicyTest.kt
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect
++
++import org.junit.Test
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.kde.kdeconnect.plugins.telephony.DialPolicy
++
++class DialPolicyTest {
++    @Test fun onlyCanonicalPhoneNumbersReachTheDialler() {
++        for (number in listOf("0123", "+61400000000", "123456789012345")) assertTrue(DialPolicy.accepts(number))
++        for (number in listOf("", "+", "1234567890123456", "*21#", "1;2", "12,3", "tel:123", "1+2", "１２３", "1\n"))
++            assertFalse(DialPolicy.accepts(number))
++    }
++}
+diff --git a/src/main/res/values/interlay_dial.xml b/src/main/res/values/interlay_dial.xml
+new file mode 100644
+index 0000000..96bef09
+--- /dev/null
++++ b/src/main/res/values/interlay_dial.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="interlay_dial">Open phone dialler</string>
++    <string name="interlay_dial_summary">Review a number from a paired device before calling.</string>
++    <string name="interlay_dial_prompt">%1$s sent %2$s. Tap to review before calling.</string>
++</resources>
+diff --git a/src/main/res/values-fr/interlay_dial.xml b/src/main/res/values-fr/interlay_dial.xml
+new file mode 100644
+index 0000000..7565335
+--- /dev/null
++++ b/src/main/res/values-fr/interlay_dial.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="interlay_dial">Ouvrir le clavier du téléphone</string>
++    <string name="interlay_dial_summary">Vérifiez le numéro envoyé par un appareil associé avant d’appeler.</string>
++    <string name="interlay_dial_prompt">%1$s a envoyé %2$s. Touchez pour vérifier avant d’appeler.</string>
++</resources>
+diff --git a/src/main/res/values-de/interlay_dial.xml b/src/main/res/values-de/interlay_dial.xml
+new file mode 100644
+index 0000000..e6a829a
+--- /dev/null
++++ b/src/main/res/values-de/interlay_dial.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="interlay_dial">Wähltastatur öffnen</string>
++    <string name="interlay_dial_summary">Prüfe die Nummer eines gekoppelten Geräts vor dem Anruf.</string>
++    <string name="interlay_dial_prompt">%1$s hat %2$s gesendet. Tippe zum Prüfen vor dem Anruf.</string>
++</resources>
+diff --git a/src/main/res/values-es/interlay_dial.xml b/src/main/res/values-es/interlay_dial.xml
+new file mode 100644
+index 0000000..94d83eb
+--- /dev/null
++++ b/src/main/res/values-es/interlay_dial.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="interlay_dial">Abrir marcador</string>
++    <string name="interlay_dial_summary">Revisa el número de un dispositivo vinculado antes de llamar.</string>
++    <string name="interlay_dial_prompt">%1$s envió %2$s. Toca para revisar antes de llamar.</string>
++</resources>
+diff --git a/src/main/res/values-it/interlay_dial.xml b/src/main/res/values-it/interlay_dial.xml
+new file mode 100644
+index 0000000..4012bb0
+--- /dev/null
++++ b/src/main/res/values-it/interlay_dial.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="interlay_dial">Apri tastierino</string>
++    <string name="interlay_dial_summary">Verifica il numero di un dispositivo abbinato prima di chiamare.</string>
++    <string name="interlay_dial_prompt">%1$s ha inviato %2$s. Tocca per verificare prima di chiamare.</string>
++</resources>
+diff --git a/src/main/res/values-ja/interlay_dial.xml b/src/main/res/values-ja/interlay_dial.xml
+new file mode 100644
+index 0000000..76d5929
+--- /dev/null
++++ b/src/main/res/values-ja/interlay_dial.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="interlay_dial">電話アプリを開く</string>
++    <string name="interlay_dial_summary">ペア設定した端末からの番号を発信前に確認します。</string>
++    <string name="interlay_dial_prompt">%1$s から %2$s が届きました。タップして発信前に確認してください。</string>
++</resources>
+diff --git a/src/main/res/values-zh-rCN/interlay_dial.xml b/src/main/res/values-zh-rCN/interlay_dial.xml
+new file mode 100644
+index 0000000..ef5cfbd
+--- /dev/null
++++ b/src/main/res/values-zh-rCN/interlay_dial.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="interlay_dial">打开拨号盘</string>
++    <string name="interlay_dial_summary">拨打前核对已配对设备发来的号码。</string>
++    <string name="interlay_dial_prompt">%1$s 发来了 %2$s。点按以在拨打前核对。</string>
++</resources>
+diff --git a/src/main/res/values-pt-rBR/interlay_dial.xml b/src/main/res/values-pt-rBR/interlay_dial.xml
+new file mode 100644
+index 0000000..4d09f71
+--- /dev/null
++++ b/src/main/res/values-pt-rBR/interlay_dial.xml
+@@ -0,0 +1,5 @@
++<resources>
++    <string name="interlay_dial">Abrir discador</string>
++    <string name="interlay_dial_summary">Confira o número de um dispositivo pareado antes de ligar.</string>
++    <string name="interlay_dial_prompt">%1$s enviou %2$s. Toque para conferir antes de ligar.</string>
++</resources>

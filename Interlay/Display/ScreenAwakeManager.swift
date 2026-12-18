@@ -51,6 +51,7 @@ public final class ScreenAwakeManager {
     private let isDeviceCapable: (String) -> (connected: Bool, supported: Bool)
     private var states: [String: State] = [:]
     private var heartbeatTasks: [String: Task<Void, Never>] = [:]
+    private var lastResponse: [String: ContinuousClock.Instant] = [:]
     private var macSleeping = false
     private var revision = 0
 
@@ -152,11 +153,7 @@ public final class ScreenAwakeManager {
     }
 
     public func handleRemoteState(from deviceId: String, remoteState: String) {
-        guard isEnabled(for: deviceId) else {
-            states[deviceId] = .off
-            revision += 1
-            return
-        }
+        guard heartbeatTasks[deviceId] != nil, isEnabled(for: deviceId), !macSleeping else { return }
         switch remoteState {
         case "active":
             states[deviceId] = .active
@@ -166,9 +163,12 @@ public final class ScreenAwakeManager {
             states[deviceId] = .lockedOnAndroid
         case "off":
             states[deviceId] = .off
+        case "unavailable":
+            states[deviceId] = .unavailable("Android could not keep the screen awake.")
         default:
-            break
+            return
         }
+        lastResponse[deviceId] = .now
         revision += 1
     }
 
@@ -224,21 +224,29 @@ public final class ScreenAwakeManager {
             return
         }
         states[deviceId] = .requesting
-        _ = sendKeepAwakePacket(for: deviceId, enabled: true)
+        lastResponse[deviceId] = .now
+        renewLease(for: deviceId)
         heartbeatTasks[deviceId] = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.heartbeatInterval)
                 guard !Task.isCancelled, let self else { return }
                 guard self.isEnabled(for: deviceId), !self.macSleeping else { return }
-                if !self.sendKeepAwakePacket(for: deviceId, enabled: true) {
-                    self.stopLease(for: deviceId, sendRelease: false)
-                    return
-                }
+                self.renewLease(for: deviceId)
             }
         }
     }
 
+    func renewLease(for deviceId: String, now: ContinuousClock.Instant = .now) {
+        guard let last = lastResponse[deviceId] else { return }
+        if !sendKeepAwakePacket(for: deviceId, enabled: true) {
+            states[deviceId] = .unavailable("could not send the screen timeout request.")
+        } else if last.duration(to: now) >= .milliseconds(Self.leaseDurationMs) {
+            states[deviceId] = .unavailable("Android has not confirmed the screen timeout request.")
+        }
+    }
+
     private func stopLease(for deviceId: String, sendRelease: Bool) {
+        lastResponse[deviceId] = nil
         heartbeatTasks[deviceId]?.cancel()
         heartbeatTasks[deviceId] = nil
         if sendRelease {

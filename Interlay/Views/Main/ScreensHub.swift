@@ -75,6 +75,7 @@ struct ScreensHub: View {
                         openWindow(id: "remote-input", value: device.id)
                     }.disabled(device.onRemoteInput == nil)
                 }
+                CameraPreviewCard(device: device).id(device.id)
                 KeepAndroidAwakeCard(device: device)
             }.padding(20)
         }.onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
@@ -181,5 +182,56 @@ struct ClipboardWorkspace: View {
                 }.buttonStyle(.borderedProminent).disabled(draft.isEmpty || device.onShareClipboardText == nil)
             }
         }.padding(22)
+    }
+}
+
+private struct CameraPreviewCard: View {
+    let device: DeviceViewModel
+    private let preview = CameraPreview.shared
+    @Environment(\.scenePhase) private var phase
+
+    private func stopIfOwned() {
+        if preview.owner == device.id { preview.stop() }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Camera preview", systemImage: "video").font(.headline)
+                Spacer()
+                if preview.owner == device.id {
+                    if preview.exchange?.approved == true {
+                        Label("Live", systemImage: "circle.fill").foregroundStyle(.red)
+                    }
+                    Button("Stop", role: .destructive) { stopIfOwned() }
+                }
+            }
+            if preview.owner == device.id {
+                if let image = preview.image {
+                    Image(nsImage: image).resizable().scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 300).background(.black)
+                        .accessibilityLabel("Camera preview")
+                } else {
+                    Text("On Android, open this Mac’s menu and choose Camera preview, then Start preview.")
+                }
+            } else {
+                Text("Preview only over Wi-Fi or USB. Both devices must approve. Leaving this view stops the preview.")
+                HStack {
+                    Button("View Android camera") { preview.start(.android, id: device.id) }
+                    Button("Share Mac camera") { preview.start(.mac, id: device.id) }
+                }.disabled(!device.isConnected || preview.owner != nil)
+                if preview.failedFor == device.id {
+                    Text("Check camera access and connect the updated connector over Wi-Fi or USB.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).workspaceCard()
+        .onDisappear { stopIfOwned() }
+        .onChange(of: phase) { if phase == .background { stopIfOwned() } }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in stopIfOwned() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in stopIfOwned() }
+        .onReceive(DistributedNotificationCenter.default().publisher(for: .init("com.apple.screenIsLocked"))) { _ in stopIfOwned() }
     }
 }

@@ -30,7 +30,7 @@ Mac,Interlay/Files/SSH/SFTPClient.swift,Pending,,
 Mac,Interlay/Files/SSH/SSHConnection.swift,Pending,,
 Mac,Interlay/Files/SSH/SSHSocket.swift,Pending,,
 Mac,Interlay/Files/SSH/SSHWire.swift,Pending,,
-Mac,Interlay/Info.plist,Pending,,
+Mac,Interlay/Info.plist,Partial,Hands-free integration,Debug build passed. Live audio deferred
 Mac,Interlay/Input/EdgeSession.swift,Pending,,
 Mac,Interlay/Input/EdgeTrigger.swift,Pending,,
 Mac,Interlay/Input/InputSynthesizer.swift,Pending,,
@@ -39,7 +39,7 @@ Mac,Interlay/Input/RemotePointerCapture.swift,Pending,,
 Mac,Interlay/Input/RemoteTextFocus.swift,Pending,,
 Mac,Interlay/Models/CallHistory.swift,Pending,,
 Mac,Interlay/Models/ContactBook.swift,Pending,,
-Mac,Interlay/Models/DeviceInfo.swift,Pending,,
+Mac,Interlay/Models/DeviceInfo.swift,Partial,Dial request,Mac unit suite and demo UI checked. Paired phone pending
 Mac,Interlay/Models/NetworkPacket.swift,Pending,,
 Mac,Interlay/Models/PairState.swift,Pending,,
 Mac,Interlay/Models/PairedDevice.swift,Pending,,
@@ -49,7 +49,7 @@ Mac,Interlay/Models/RemoteCommand.swift,Pending,,
 Mac,Interlay/Models/SMSConversation.swift,Pending,,
 Mac,Interlay/Models/SMSMessage.swift,Pending,,
 Mac,Interlay/Models/TransferItem.swift,Pending,,
-Mac,Interlay/InterlayApp.swift,Pending,,
+Mac,Interlay/InterlayApp.swift,Partial,Hands-free integration,Debug build passed. Live audio deferred
 Mac,Interlay/Network/BluetoothService.swift,Pending,,
 Mac,Interlay/Network/DeviceConnection.swift,Pending,,
 Mac,Interlay/Network/MDNSDiscovery.swift,Pending,,
@@ -80,7 +80,7 @@ Mac,Interlay/Plugins/RunCommandPlugin.swift,Pending,,
 Mac,Interlay/Plugins/SMSPlugin.swift,Pending,,
 Mac,Interlay/Plugins/SftpPlugin.swift,Pending,,
 Mac,Interlay/Plugins/SharePlugin.swift,Pending,,
-Mac,Interlay/Plugins/TelephonyPlugin.swift,Pending,,
+Mac,Interlay/Plugins/TelephonyPlugin.swift,Partial,Dial request,Mac unit suite and demo UI checked. Paired phone pending
 Mac,Interlay/Plugins/VirtualDisplayPlugin.swift,Pending,,
 Mac,Interlay/Resources/mediaremote-adapter.pl,Pending,,
 Mac,Interlay/Security/DeviceIdentity.swift,Pending,,
@@ -93,7 +93,7 @@ Mac,Interlay/Services/CallMediaPauser.swift,Pending,,
 Mac,Interlay/Services/HandsetPreview.swift,Pending,,
 Mac,Interlay/Services/MacBattery.swift,Pending,,
 Mac,Interlay/Services/MacRinger.swift,Pending,,
-Mac,Interlay/Services/InterlayService.swift,Pending,,
+Mac,Interlay/Services/InterlayService.swift,Partial,Camera preview,Development builds passed. Live preview pending
 Mac,Interlay/Services/NowPlayingReader.swift,Pending,,
 Mac,Interlay/Services/OneTimeCode.swift,Pending,,
 Mac,Interlay/Services/PhotoThumbnailService.swift,Pending,,
@@ -107,8 +107,8 @@ Mac,Interlay/Updates/UpdateController.swift,Pending,,
 Mac,Interlay/Updates/UpdateInstaller.swift,Pending,,
 Mac,Interlay/Updates/UpdateWindowView.swift,Pending,,
 Mac,Interlay/Utils/InterlayLog.swift,Pending,,
-Mac,Interlay/ViewModels/DeviceViewModel.swift,Pending,,
-Mac,Interlay/ViewModels/InterlayAppModel.swift,Pending,,
+Mac,Interlay/ViewModels/DeviceViewModel.swift,Partial,Dial request,Mac unit suite and demo UI checked. Paired phone pending
+Mac,Interlay/ViewModels/InterlayAppModel.swift,Partial,Dial request,Mac unit suite and demo UI checked. Paired phone pending
 Mac,Interlay/ViewModels/SettingsViewModel.swift,Pending,,
 Mac,Interlay/Views/Components/DesignSystem.swift,Pending,,
 Mac,Interlay/Views/Components/DisplaySettingsView.swift,Pending,,
@@ -116,13 +116,13 @@ Mac,Interlay/Views/Components/Glass.swift,Pending,,
 Mac,Interlay/Views/Components/MirrorSettingsView.swift,Pending,,
 Mac,Interlay/Views/Components/WorkspaceDesign.swift,Pending,,
 Mac,Interlay/Views/Components/WorkspaceTheme.swift,Pending,,
-Mac,Interlay/Views/Main/CallsPane.swift,Pending,,
+Mac,Interlay/Views/Main/CallsPane.swift,Partial,Dial and hands-free controls,Demo UI and unavailable connection checked. Live call deferred
 Mac,Interlay/Views/Main/CommandPaletteView.swift,Pending,,
 Mac,Interlay/Views/Main/CommandsPane.swift,Pending,,
-Mac,Interlay/Views/Main/ContactsPane.swift,Pending,,
+Mac,Interlay/Views/Main/ContactsPane.swift,Partial,Dial request,Mac unit suite and demo UI checked. Paired phone pending
 Mac,Interlay/Views/Main/DeviceDetailView.swift,Pending,,
 Mac,Interlay/Views/Main/DeviceRailView.swift,Pending,,
-Mac,Interlay/Views/Main/FilesPane.swift,Pending,,
+Mac,Interlay/Views/Main/FilesPane.swift,Partial,SMB,Demo form and password clearing checked. Live paired mount pending.
 Mac,Interlay/Views/Main/MainWindowPreviews.swift,Pending,,
 Mac,Interlay/Views/Main/MainWindowView.swift,Pending,,
 Mac,Interlay/Views/Main/MessagesPane.swift,Pending,,
@@ -130,7 +130,7 @@ Mac,Interlay/Views/Main/NotificationsPane.swift,Pending,,
 Mac,Interlay/Views/Main/OverviewPane.swift,Pending,,
 Mac,Interlay/Views/Main/PhotosPane.swift,Pending,,
 Mac,Interlay/Views/Main/RemoteInputView.swift,Pending,,
-Mac,Interlay/Views/Main/ScreensHub.swift,Pending,,
+Mac,Interlay/Views/Main/ScreensHub.swift,Partial,Camera preview,Development builds passed. Live preview pending
 Mac,Interlay/Views/MenuBarView.swift,Pending,,
 Mac,Interlay/Views/MenuControls.swift,Pending,,
 Mac,Interlay/Views/MenuMediaControls.swift,Pending,,
@@ -162,7 +162,7 @@ Mac,InterlayShare/ShareHandoff.swift,Pending,,
 Mac,InterlayShare/ShareViewController.swift,Pending,,
 Mac,InterlayTests/ArtworkTests.swift,Pending,,
 Mac,InterlayTests/BluetoothPermissionTests.swift,Pending,,
-Mac,InterlayTests/CallHistoryTests.swift,Pending,,
+Mac,InterlayTests/CallHistoryTests.swift,Partial,Dial request,Mac unit suite and demo UI checked. Paired phone pending
 Mac,InterlayTests/ContactBookTests.swift,Pending,,
 Mac,InterlayTests/DriveShutdownTests.swift,Pending,,
 Mac,InterlayTests/EdgeTriggerTests.swift,Pending,,
@@ -198,7 +198,7 @@ Integration,scripts/test-updater.sh,Pending,,
 Integration,scripts/update-manifest.sh,Pending,,
 Connector,kdeconnect-android/.gitlab-ci.yml,Pending,,
 Connector,kdeconnect-android/StaticMessages.sh,Pending,,
-Connector,kdeconnect-android/build.gradle.kts,Pending,,
+Connector,kdeconnect-android/build.gradle.kts,Partial,Camera preview,Development builds passed. Live preview pending
 Connector,kdeconnect-android/fastlane/Appfile,Pending,,
 Connector,kdeconnect-android/fastlane/StaticMessages.sh,Pending,,
 Connector,kdeconnect-android/gradle.properties,Pending,,
@@ -217,9 +217,9 @@ Connector,kdeconnect-android/src/debug/res/mipmap-anydpi-v26/ic_launcher_round.x
 Connector,kdeconnect-android/src/debug/res/values-en-rGB/strings.xml,Pending,,
 Connector,kdeconnect-android/src/debug/res/values/strings.xml,Pending,,
 Connector,kdeconnect-android/src/debug/res/xml/shortcuts.xml,Pending,,
-Connector,kdeconnect-android/src/main/AndroidManifest.xml,Pending,,
+Connector,kdeconnect-android/src/main/AndroidManifest.xml,Partial,Camera preview,Development builds passed. Live preview pending
 Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/BackgroundService.kt,Pending,,
-Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/Device.kt,Pending,,
+Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/Device.kt,Partial,Camera preview,Development builds passed. Live preview pending
 Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/DeviceHost.kt,Pending,,
 Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/DeviceInfo.kt,Pending,,
 Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/DeviceStats.kt,Pending,,
@@ -721,7 +721,49 @@ Mac,Interlay/Input/EdgeEventTapCapture.swift,Pending,,
 Integration,docs/android-verification.md,Pending,,
 Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/ui/compose/screen/device/InterlayAccessChecklist.kt,Pending,,
 Connector,kdeconnect-android/src/test/java/org/kde/kdeconnect/InterlayAccessChecklistTest.kt,Pending,,
-Mac,Interlay/Display/ScreenAwakeManager.swift,Pending,,
-Mac,InterlayTests/ScreenAwakeTests.swift,Pending,,
-Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/plugins/display/ScreenAwakeController.kt,Pending,,
-Connector,kdeconnect-android/src/test/java/org/kde/kdeconnect/DisplayControlTest.kt,Pending,,
+Mac,Interlay/Display/ScreenAwakeManager.swift,Partial,Screen timeout renewal and failed wake lock,ScreenAwakeTests passed. Paired device checks pending
+Mac,InterlayTests/ScreenAwakeTests.swift,Partial,Screen timeout renewal and failed wake lock,ScreenAwakeTests passed. Paired device checks pending
+Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/plugins/display/ScreenAwakeController.kt,Partial,Screen timeout renewal and failed wake lock,DisplayControlTest passed. Paired device checks pending
+Connector,kdeconnect-android/src/test/java/org/kde/kdeconnect/DisplayControlTest.kt,Partial,Screen timeout renewal and failed wake lock,DisplayControlTest passed. Paired device checks pending
+Mac,Interlay/Localizable.xcstrings,Partial,Dial controls,Eight bundled locales. English demo checked
+Connector patches,InterlayConnectorAndroid/dial.patch,Partial,Dial request,Clean replay and debug build. Paired phone pending
+Connector,kdeconnect-android/src/test/java/org/kde/kdeconnect/DialPromptTest.kt,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/test/java/org/kde/kdeconnect/DialPromptTest.kt,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/plugins/telephony/DialPlugin.kt,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/test/java/org/kde/kdeconnect/DialPolicyTest.kt,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/res/values/interlay_dial.xml,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/res/values-fr/interlay_dial.xml,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/res/values-de/interlay_dial.xml,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/res/values-es/interlay_dial.xml,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/res/values-it/interlay_dial.xml,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/res/values-ja/interlay_dial.xml,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/res/values-zh-rCN/interlay_dial.xml,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Connector,kdeconnect-android/src/main/res/values-pt-rBR/interlay_dial.xml,Partial,Dial request,Android debug build and JVM tests. Paired phone pending
+Integration,scripts/handsfree/README.md,Partial,Bluetooth call audio prototype,Guard checks and three idle Motorola HFP connections passed. Live call audio and return untested.
+Integration,scripts/handsfree/probe.m,Partial,Bluetooth call audio prototype,Guard checks and three idle Motorola HFP connections passed. Live call audio and return untested.
+Integration,scripts/handsfree/run.sh,Partial,Bluetooth call audio prototype,Guard checks and three idle Motorola HFP connections passed. Live call audio and return untested.
+Mac,Interlay/Services/HandsFreeAudio.swift,Partial,Hands-free integration,Seven unit tests and idle Motorola link checked. Eight locales verified. Live call deferred
+Mac,InterlayTests/HandsFreeAudioTests.swift,Partial,Hands-free integration,Seven unit tests and idle Motorola link checked. Eight locales verified. Live call deferred
+Mac,Interlay/InfoPlist.xcstrings,Partial,Hands-free integration,Seven unit tests and idle Motorola link checked. Eight locales verified. Live call deferred
+Mac,Interlay/Services/CameraPreview.swift,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Mac,InterlayTests/CameraPreviewTests.swift,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector patches,InterlayConnectorAndroid/camera.patch,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/plugins/camerapreview/CameraPreviewActivity.kt,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/plugins/camerapreview/CameraPreviewPlugin.kt,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/res/values/interlay_camera.xml,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/res/values-de/interlay_camera.xml,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/res/values-es/interlay_camera.xml,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/res/values-fr/interlay_camera.xml,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/res/values-it/interlay_camera.xml,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/res/values-ja/interlay_camera.xml,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/res/values-pt-rBR/interlay_camera.xml,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/main/res/values-zh-rCN/interlay_camera.xml,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Connector,kdeconnect-android/src/test/java/org/kde/kdeconnect/CameraPreviewTest.kt,Partial,Camera preview,Build and synthetic frame tests passed. Check live consent and stop over Wi-Fi and USB.
+Mac,Interlay/Files/SMBDrive.swift,Partial,SMB,NetFS read-only Android USB passed. Paired Files button and Wi-Fi pending.
+Mac,InterlayTests/SMBDriveTests.swift,Partial,SMB,Endpoint and share validation plus dialect checks passed.
+Connector,InterlayConnectorAndroid/smb.patch,Partial,SMB,Installed Samsung debug build verified with USB folder picker and Mac NetFS. See docs/smb.md for limits.
+Connector,InterlayConnectorAndroid/smb/main.go,Partial,SMB,Installed Samsung debug build verified with USB folder picker and Mac NetFS. See docs/smb.md for limits.
+Connector,InterlayConnectorAndroid/smb/main_test.go,Partial,SMB,Installed Samsung debug build verified with USB folder picker and Mac NetFS. See docs/smb.md for limits.
+Connector,InterlayConnectorAndroid/smb/finder.patch,Partial,SMB,Installed Samsung debug build verified with USB folder picker and Mac NetFS. See docs/smb.md for limits.
+Connector,InterlayConnectorAndroid/smb/build.sh,Partial,SMB,Installed Samsung debug build verified with USB folder picker and Mac NetFS. See docs/smb.md for limits.
+Connector,kdeconnect-android/src/main/java/org/kde/kdeconnect/ui/SmbActivity.kt,Partial,SMB,Installed Samsung debug build verified with USB folder picker and Mac NetFS. See docs/smb.md for limits.

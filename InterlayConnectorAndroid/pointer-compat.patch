@@ -1,0 +1,284 @@
+diff --git a/src/main/java/org/kde/kdeconnect/backends/lan/LanLinkProvider.kt b/src/main/java/org/kde/kdeconnect/backends/lan/LanLinkProvider.kt
+--- a/src/main/java/org/kde/kdeconnect/backends/lan/LanLinkProvider.kt
++++ b/src/main/java/org/kde/kdeconnect/backends/lan/LanLinkProvider.kt
+@@ -30,6 +30,7 @@
+ import kotlinx.coroutines.flow.update
+ import kotlinx.serialization.SerializationException
+ import org.kde.kdeconnect.DeviceInfo
++import org.kde.kdeconnect.plugins.mousereceiver.PointerWire
+ import org.kde.kdeconnect.NetworkPacket
+ import org.kde.kdeconnect.backends.BaseLink
+ import org.kde.kdeconnect.backends.BaseLinkProvider
+@@ -353,10 +354,20 @@
+                         val myDeviceInfo = DeviceHelper.getDeviceInfo(context)
+                         val myIdentity = myDeviceInfo.toIdentityPacket()
+ 
+-                        val writer = sslSocket.getOutputStream()
+-                        writer.write(myIdentity.serialize().toByteArray(Charsets.UTF_8))
+-                        writer.flush()
+-                        val line = readLineBounded(sslSocket.getInputStream(), MAX_IDENTITY_PACKET_SIZE)
++                        fun sendIdentity() {
++                            val writer = sslSocket.getOutputStream()
++                            writer.write(myIdentity.serialize().toByteArray(Charsets.UTF_8))
++                            writer.flush()
++                        }
++
++                        // Paired Macs send their encrypted identity immediately. Let
++                        // them declare the return protocol before we advertise ours.
++                        // A peer waiting for us still gets the standard identity.
++                        val input = java.io.PushbackInputStream(sslSocket.inputStream)
++                        val peerFirst = deviceTrusted && identityPacket.getString("deviceType") in setOf("laptop", "desktop") &&
++                            pointerIdentityAvailable(sslSocket, input)
++                        if (!peerFirst) sendIdentity()
++                        val line = readLineBounded(input, MAX_IDENTITY_PACKET_SIZE)
+                         // Do not trust the identity packet we received unencrypted
+                         secureIdentityPacket = NetworkPacket.unserialize(line)
+                         if (!DeviceInfo.isValidIdentityPacket(secureIdentityPacket)) {
+@@ -375,6 +386,11 @@
+                             Log.e("KDE/LanLinkProvider", "Device ID changed half-way through the handshake: $deviceId -> $newDeviceId")
+                             sslSocket.closeSafe()
+                             return@runOnNewThread
++                        }
++                        if (peerFirst) {
++                            val added = PointerWire.advertise(myIdentity, secureIdentityPacket)
++                            Log.i("InterlayPointer", "Negotiated compatibility replies: $added")
++                            sendIdentity()
+                         }
+                     } else {
+                         secureIdentityPacket = identityPacket
+@@ -759,3 +775,18 @@
+         }
+     }
+ }
++
++internal fun pointerIdentityAvailable(socket: Socket, input: java.io.PushbackInputStream): Boolean {
++    val timeout = socket.soTimeout
++    return try {
++        socket.soTimeout = if (timeout in 1..500) timeout else 500
++        val first = input.read()
++        if (first < 0) throw IOException("Identity stream closed")
++        input.unread(first)
++        true
++    } catch (_: java.net.SocketTimeoutException) {
++        false
++    } finally {
++        socket.soTimeout = timeout
++    }
++}
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
+--- a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/MouseReceiverPlugin.kt
+@@ -50,6 +50,8 @@
+     @Volatile private var keyboardSession: String? = null
+     private val main by lazy { Handler(Looper.getMainLooper()) }
+     private var fromLeft = false
++    private var negotiated: Set<String>? = null
++    private var pointerWire = PointerWire.current
+     @Volatile private var entry: EdgeEntry? = null
+ 
+     private val power by lazy { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
+@@ -123,7 +125,7 @@
+     }
+ 
+     // Android may report interactive before the panel lights up and rotates.
+-    private fun awaitDisplay(id: String, left: Boolean, fraction: Double, keyboard: Boolean, asleep: Boolean) {
++    private fun awaitDisplay(wire: PointerWire, id: String, left: Boolean, fraction: Double, keyboard: Boolean, asleep: Boolean) {
+         val displays = context.getSystemService(DisplayManager::class.java)
+         val start = SystemClock.uptimeMillis()
+         val gate = EdgeDisplayGate(asleep)
+@@ -142,9 +144,8 @@
+                 service.enterFromEdge(left, fraction)
+                 entry = EdgeEntry(left, now)
+                 keyboardSession = id.takeIf { keyboard }
+-                device.sendPacket(NetworkPacket(EDGE_READY).apply {
+-                    set("interlayEdgeSession", id)
+-                })
++                android.util.Log.d("InterlayPointer", "Display ready for handoff")
++                device.sendPacket(wire.acknowledge(id))
+             }
+         }
+         main.post { checkDisplay() }
+@@ -165,29 +166,36 @@
+             return false // This packet will be handled by the remotekeyboard instead, silently ignore
+         }
+ 
+-        val session = np.getString("interlayEdgeSession")
++        val capabilities = device.deviceInfo.incomingCapabilities
++        if (negotiated !== capabilities) {
++            negotiated = capabilities
++            pointerWire = PointerWire.select(capabilities.orEmpty())
++        }
++        val wire = pointerWire
++        val session = np.getString(wire.session)
++        if (wire !== PointerWire.current && np.has(PointerWire.current.session)) return true
+         if (session.isNotEmpty()) {
+-            if (np.has("interlayEnterLeft")) {
+-                val fraction = np.getDouble("interlayHeight", -1.0)
++            if (np.has(wire.left)) {
++                val fraction = np.getDouble(wire.height, -1.0)
+                 if (fraction !in 0.0..1.0) return false
+                 val asleep = !power.isInteractive
+                 wakeScreen()
+                 edgeSession = session
+-                if (np.getBoolean("interlayWaitForDisplay", false)) {
++                if (np.getBoolean(wire.wait, false)) {
+                     keyboardSession = null
+                     entry = null
+-                    fromLeft = np.getBoolean("interlayEnterLeft", false)
+-                    awaitDisplay(session, fromLeft, fraction, np.getBoolean("interlayKeyboard", false), asleep)
++                    fromLeft = np.getBoolean(wire.left, false)
++                    awaitDisplay(wire, session, fromLeft, fraction, wire === PointerWire.current && np.getBoolean(wire.keyboard, false), asleep)
+                     return true
+                 }
+-                keyboardSession = session.takeIf { np.getBoolean("interlayKeyboard", false) }
+-                fromLeft = np.getBoolean("interlayEnterLeft", false)
++                keyboardSession = session.takeIf { wire === PointerWire.current && np.getBoolean(wire.keyboard, false) }
++                fromLeft = np.getBoolean(wire.left, false)
+                 entry = EdgeEntry(fromLeft, SystemClock.uptimeMillis())
+                 KdeConnectAccessibilityService.instance?.enterFromEdge(fromLeft, fraction)
+                 return true
+             }
+             if (session != edgeSession) return true
+-            if (np.getBoolean("interlayKeepAwake", false)) {
++            if (np.getBoolean(wire.heartbeat, false)) {
+                 if (power.isInteractive) screen?.acquire(35000L) else releaseScreen()
+                 return true
+             }
+@@ -252,15 +260,12 @@
+                 val service = KdeConnectAccessibilityService.instance ?: return false
+                 val motion = if (session.isEmpty()) dx else entry?.filter(dx, SystemClock.uptimeMillis()) ?: dx
+                 service.move(motion, dy)
+-                if (session.isNotEmpty() && !np.getBoolean("interlayDragging", false)) {
++                if (session.isNotEmpty() && !np.getBoolean(wire.dragging, false)) {
+                     service.returnFraction(fromLeft, motion)?.let { fraction ->
+                         endSession()
+                         service.hide(0)
+-                        device.sendPacket(NetworkPacket(EDGE_RETURN).apply {
+-                            set("interlayEdgeSession", session)
+-                            set("interlayHeight", fraction)
+-                            set("interlayEnterLeft", fromLeft)
+-                        })
++                        android.util.Log.d("InterlayPointer", "Returning at entry edge")
++                        device.sendPacket(wire.reply(session, fromLeft, fraction))
+                     }
+                 }
+             }
+diff --git a/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/PointerWire.kt b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/PointerWire.kt
+new file mode 100644
+index 0000000..9593549
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/plugins/mousereceiver/PointerWire.kt
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect.plugins.mousereceiver
++
++import org.kde.kdeconnect.NetworkPacket
++
++// Some installed Macs use an older prefix for both the pointer messages
++// and their fields. Negotiate one complete pair, never a mix of namespaces.
++internal class PointerWire private constructor(private val prefix: String) {
++    val returned = "$prefix.pointer.return"
++    val ready = "$prefix.pointer.ready"
++    val session = prefix + "EdgeSession"
++    val left = prefix + "EnterLeft"
++    val height = prefix + "Height"
++    val wait = prefix + "WaitForDisplay"
++    val keyboard = prefix + "Keyboard"
++    val heartbeat = prefix + "KeepAwake"
++    val dragging = prefix + "Dragging"
++
++    fun reply(id: String, fromLeft: Boolean, fraction: Double) = NetworkPacket(returned).also {
++        it[session] = id
++        it[left] = fromLeft
++        it[height] = fraction
++    }
++
++    fun acknowledge(id: String) = NetworkPacket(ready).also { it[session] = id }
++
++    companion object {
++        val current = PointerWire("interlay")
++        private val returnType = Regex("([a-z][a-z0-9]{1,31})[.]pointer[.]return")
++
++        fun select(incoming: Set<String>): PointerWire {
++            if (current.returned in incoming) return current
++            val prefix = incoming.mapNotNull { returnType.matchEntire(it)?.groupValues?.get(1) }
++                .singleOrNull { "$it.pointer.ready" in incoming } ?: return current
++            return PointerWire(prefix)
++        }
++
++        fun advertise(local: NetworkPacket, remote: NetworkPacket): Boolean {
++            val outgoing = local.getStringSet("outgoingCapabilities", emptySet())
++            if (current.returned !in outgoing || current.ready !in outgoing) return false
++            val wire = select(remote.getStringSet("incomingCapabilities", emptySet()))
++            if (wire === current) return false
++            local["outgoingCapabilities"] = outgoing + wire.returned + wire.ready
++            return true
++        }
++    }
++}
+diff --git a/src/test/java/org/kde/kdeconnect/PointerWireTest.kt b/src/test/java/org/kde/kdeconnect/PointerWireTest.kt
+new file mode 100644
+index 0000000..09479d0
+--- /dev/null
++++ b/src/test/java/org/kde/kdeconnect/PointerWireTest.kt
+@@ -0,0 +1,60 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect
++
++import org.junit.Assert.*
++import org.junit.Test
++import org.kde.kdeconnect.backends.lan.pointerIdentityAvailable
++import org.kde.kdeconnect.plugins.mousereceiver.PointerWire
++import java.io.ByteArrayInputStream
++import java.io.InputStream
++import java.io.PushbackInputStream
++import java.net.Socket
++import java.net.SocketTimeoutException
++
++class PointerWireTest {
++    private val old = setOf("previous.pointer.ready", "previous.pointer.return")
++
++    @Test fun pairedLaptopGetsItsOwnReturnProtocol() {
++        val current = PointerWire.current
++        val original = setOf(current.ready, current.returned, "unrelated")
++        val local = NetworkPacket("kdeconnect.identity").apply { this["outgoingCapabilities"] = original }
++        val peer = NetworkPacket("kdeconnect.identity").apply { this["incomingCapabilities"] = old }
++        PointerWire.advertise(local, peer)
++        assertEquals(original + old, local.getStringSet("outgoingCapabilities"))
++        val wire = PointerWire.select(old)
++        val ready = wire.acknowledge("token")
++        assertEquals("previous.pointer.ready", ready.type)
++        assertEquals("token", ready.getString("previousEdgeSession"))
++        for (left in listOf(true, false)) {
++            val packet = wire.reply("token", left, 0.35)
++            assertEquals("previous.pointer.return", packet.type)
++            assertEquals(left, packet.getBoolean("previousEnterLeft", !left))
++            assertEquals("token", packet.getString("previousEdgeSession"))
++            assertEquals(0.35, packet.getDouble("previousHeight", -1.0), 0.0001)
++            assertFalse(packet.has(current.session))
++        }
++    }
++
++    @Test fun currentWinsAndIncompleteOrAmbiguousPairsAreIgnored() {
++        val current = PointerWire.current
++        for (caps in listOf(old + current.returned, setOf("a.pointer.return", "b.pointer.ready"),
++            old + setOf("other.pointer.ready", "other.pointer.return"), emptySet())) {
++            assertSame(current, PointerWire.select(caps))
++        }
++    }
++
++    @Test fun probingPreservesIdentityBytesAndRestoresDeadline() {
++        Socket().use { socket ->
++            socket.soTimeout = 9000
++            val input = PushbackInputStream(ByteArrayInputStream("{}".toByteArray()))
++            assertTrue(pointerIdentityAvailable(socket, input))
++            assertEquals("{}", input.reader().readText())
++            assertEquals(9000, socket.soTimeout)
++            val waiting = PushbackInputStream(object : InputStream() {
++                override fun read(): Int = throw SocketTimeoutException()
++            })
++            assertFalse(pointerIdentityAvailable(socket, waiting))
++            assertEquals(9000, socket.soTimeout)
++        }
++    }
++}

@@ -11,7 +11,11 @@
 		<string>_kdeconnect._udp</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Interlay uses Bluetooth to connect with your phone and sync the call history you allow it to share.</string>
+	<string>Interlay uses Bluetooth to connect to your phone, transfer call audio on request and sync call history you choose to share.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Share a live preview of this Mac’s camera with the paired Android device you choose.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Use the Mac microphone when you transfer a phone call to this Mac.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>Interlay uses Bluetooth to communicate with your paired phone.</string>
 </dict>

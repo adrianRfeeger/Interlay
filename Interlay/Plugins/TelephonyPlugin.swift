@@ -17,7 +17,43 @@ public final class TelephonyPlugin: InterlayPlugin, @unchecked Sendable {
     static let callCategory = "INTERLAY_CALL_CATEGORY"
     static let muteAction = "INTERLAY_MUTE_RINGER_ACTION"
 
-    public let supportedPacketTypes = ["kdeconnect.telephony", "interlay.calls.history"]
+    public let supportedPacketTypes = ["kdeconnect.telephony", "interlay.calls.history", "interlay.calls.dial.result"]
+
+    static let dialType = "interlay.calls.dial"
+
+    static func dialNumber(_ input: String) -> String? {
+        guard input.utf8.count <= 64 else { return nil }
+        let number = input.filter { !" ()-.".contains($0) }
+        let digits = number.hasPrefix("+") ? number.dropFirst() : number[...]
+        guard (1...15).contains(digits.count), digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        return number
+    }
+
+    private struct DialRequest {
+        let id: String
+        let connection: DeviceConnection
+        let continuation: CheckedContinuation<String, Never>
+    }
+    private var dialRequests: [String: DialRequest] = [:]
+
+    func requestDial(_ input: String, deviceId: String) async -> String {
+        guard let number = Self.dialNumber(input),
+              let connection = InterlayService.shared.connection(for: deviceId),
+              !connection.isDisconnected, connection.pairState == .paired,
+              connection.peerDeviceInfo?.deviceId == deviceId,
+              connection.peerDeviceInfo?.incomingCapabilities.contains(Self.dialType) == true,
+              dialRequests[deviceId] == nil else { return "offline" }
+        let id = UUID().uuidString
+        return await withCheckedContinuation { continuation in
+            dialRequests[deviceId] = DialRequest(id: id, connection: connection, continuation: continuation)
+            connection.send(packet: NetworkPacket(type: Self.dialType, body: ["number": number, "requestId": id]))
+            Task {
+                try? await Task.sleep(for: .seconds(10))
+                guard dialRequests[deviceId]?.id == id else { return }
+                dialRequests.removeValue(forKey: deviceId)?.continuation.resume(returning: "timeout")
+            }
+        }
+    }
 
     let history = CallHistory()
 
@@ -87,6 +123,9 @@ public final class TelephonyPlugin: InterlayPlugin, @unchecked Sendable {
     }
 
     public func onDisconnected(connection: DeviceConnection) {
+        if let id = connection.peerDeviceInfo?.deviceId, dialRequests[id]?.connection === connection {
+            dialRequests.removeValue(forKey: id)?.continuation.resume(returning: "offline")
+        }
         if let id = connection.peerDeviceInfo?.deviceId, pending[id]?.connection === connection {
             pending.removeValue(forKey: id)?.continuation.resume(throwing: SyncFailure.offline)
         }
@@ -94,6 +133,15 @@ public final class TelephonyPlugin: InterlayPlugin, @unchecked Sendable {
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
+        if packet.type == "interlay.calls.dial.result" {
+            guard let id = connection.peerDeviceInfo?.deviceId, connection.pairState == .paired,
+                  InterlayService.shared.connection(for: id) === connection,
+                  let request = dialRequests[id], request.connection === connection,
+                  request.id == packet.string(for: "requestId") else { return }
+            dialRequests[id] = nil
+            request.continuation.resume(returning: packet.string(for: "status") ?? "unknown")
+            return
+        }
         if packet.type == "interlay.calls.history" {
             guard let id = connection.peerDeviceInfo?.deviceId, connection.pairState == .paired,
                   InterlayService.shared.connection(for: id) === connection,

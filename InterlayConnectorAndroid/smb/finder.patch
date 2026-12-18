@@ -1,0 +1,327 @@
+--- a/vendor/github.com/sonroyaalmerol/go-smb-server/smb/server/server.go
++++ b/vendor/github.com/sonroyaalmerol/go-smb-server/smb/server/server.go
+@@ -1,6 +1,7 @@
+ package server
+ 
+ import (
++	"bytes"
+ 	"context"
+ 	"crypto/rand"
+ 	"crypto/sha512"
+@@ -113,6 +114,7 @@
+ 	}
+ 	s.mu.Lock()
+ 	s.listener = ln
++	fmt.Println(ln.Addr().(*net.TCPAddr).Port)
+ 	s.mu.Unlock()
+ 	defer func() {
+ 		s.mu.Lock()
+@@ -184,6 +186,8 @@
+ 	path          string
+ 	deletePending bool
+ 	enumDone      bool
++	enumIndex     int
++	enumPattern   string
+ 	enumMu        sync.Mutex
+ }
+ 
+@@ -224,6 +228,7 @@
+ 		preauthHash:   sha.Sum(nil),
+ 	}
+ 	defer cn.cleanup()
++	firstMessage := true
+ 
+ 	for {
+ 		if err := ctx.Err(); err != nil {
+@@ -245,6 +250,21 @@
+ 		}
+ 		_ = cn.fc.Underlying().SetReadDeadline(time.Time{})
+ 
++		first := firstMessage
++		firstMessage = false
++		if first && len(msg) > 35 && string(msg[:5]) == "\xffSMB\x72" && bytes.Contains(msg[35:], []byte("\x02SMB 2.???\x00")) {
++			h := wire.NewHeader(wire.CmdNegotiate)
++			h.Credit = 1
++			h.Flags = wire.FlagServerToRedir
++			response := wire.NegotiateResponse{SecurityMode: wire.SigningEnabled, DialectRevision: 0x02ff, ServerGuid: s.guid, MaxTransactSize: s.maxTransact, MaxReadSize: s.maxRead, MaxWriteSize: s.maxWrite}
++			if cn.fc.WriteMessage(response.Append(h.Append(nil))) != nil {
++				return
++			}
++			continue
++		}
++		if len(msg) > 0 && msg[0] == 0xff {
++			return
++		}
+ 		if len(msg) >= 4 && msg[0] == 0xFD {
+ 			dec, dErr := cn.openTransform(msg)
+ 			if dErr != nil {
+@@ -311,13 +331,13 @@
+ 			return
+ 		}
+ 		related := hdr.Flags&wire.FlagRelatedOps != 0 && !first
+-		if related {
+-			if fo := fileIdOffset(hdr.Command); fo >= 0 && fo+16 <= len(sub) {
+-				copy(sub[fo:fo+16], lastFileId[:])
++		if hdr.NextCommand != 0 {
++			if hdr.NextCommand < wire.HeaderSize || int(hdr.NextCommand) > len(sub) {
++				return
+ 			}
++			sub = sub[:hdr.NextCommand]
+ 		}
+-
+-		charge := uint32(hdr.CreditCharge)
++		charge := max(1, uint32(hdr.CreditCharge))
+ 		if c.creditBalance >= charge {
+ 			c.creditBalance -= charge
+ 		} else {
+@@ -337,6 +357,12 @@
+ 			}
+ 		}
+ 
++		if related {
++			if fo := fileIdOffset(hdr.Command); fo >= 0 && fo+16 <= len(sub) {
++				copy(sub[fo:fo+16], lastFileId[:])
++			}
++		}
++
+ 		if hdr.Command == wire.CmdChangeNotify && !chainFailed {
+ 			sess := c.getSession(hdr.SessionId)
+ 			var trCN *tree
+@@ -382,7 +408,7 @@
+ 			chainFailed = true
+ 		}
+ 
+-		grant := c.srv.maxCredits - c.creditBalance
++		grant := min(max(1, uint32(hdr.Credit)), c.srv.maxCredits-c.creditBalance)
+ 		c.creditBalance += grant
+ 		if grant > 0xFFFF {
+ 			hdr.Credit = 0xFFFF
+@@ -397,6 +423,12 @@
+ 		hdr.Flags &^= wire.FlagAsyncCommand
+ 		hdr.Status = status
+ 		hdr.EncodeAt(c.out[respStart:])
++		if hdr.NextCommand != 0 {
++			for len(c.out)%8 != 0 {
++				c.out = append(c.out, 0)
++			}
++			binary.LittleEndian.PutUint32(c.out[respStart+20:], uint32(len(c.out)-respStart))
++		}
+ 
+ 		if hdr.Command == wire.CmdNegotiate || hdr.Command == wire.CmdSessionSetup {
+ 			c.updatePreauth(c.out[respStart:])
+@@ -425,9 +457,11 @@
+ 
+ func fileIdOffset(cmd uint16) int {
+ 	switch cmd {
+-	case wire.CmdClose, wire.CmdFlush, wire.CmdQueryDirectory, wire.CmdQueryInfo, wire.CmdSetInfo:
++	case wire.CmdClose, wire.CmdFlush, wire.CmdQueryDirectory:
+ 		return 64 + 8
+-	case wire.CmdRead, wire.CmdWrite, wire.CmdLock, wire.CmdIoctl:
++	case wire.CmdQueryInfo:
++		return 64 + 24
++	case wire.CmdRead, wire.CmdWrite, wire.CmdLock, wire.CmdIoctl, wire.CmdSetInfo:
+ 		return 64 + 16
+ 	default:
+ 		return -1
+--- a/vendor/github.com/sonroyaalmerol/go-smb-server/smb/server/dispatch.go
++++ b/vendor/github.com/sonroyaalmerol/go-smb-server/smb/server/dispatch.go
+@@ -107,6 +107,7 @@
+ 	}
+ 
+ 	resp := wire.NegotiateResponse{
++		SecurityBuffer:  []byte{0x60, 0x1c, 0x06, 0x06, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x02, 0xa0, 0x12, 0x30, 0x10, 0xa0, 0x0e, 0x30, 0x0c, 0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x02, 0x0a},
+ 		SecurityMode:    wire.SigningEnabled,
+ 		DialectRevision: dialect,
+ 		ServerGuid:      c.srv.guid,
+@@ -220,8 +221,8 @@
+ 		return c.errBody(wire.StatusBadNetworkName)
+ 	}
+ 
+-	treeID := sess.nextTreeID
+ 	sess.nextTreeID++
++	treeID := sess.nextTreeID
+ 	sess.trees[treeID] = &tree{
+ 		share: sh,
+ 		opens: make(map[[16]byte]*openHandle),
+@@ -233,7 +234,7 @@
+ 		ShareType:     wire.ShareTypeDisk,
+ 		ShareFlags:    0x00000030,
+ 		Capabilities:  0,
+-		MaximalAccess: 0x001f01ff,
++		MaximalAccess: 0x001200a9,
+ 	}
+ 	c.out = resp.Append(c.out)
+ 	return wire.StatusSuccess
+@@ -303,23 +304,8 @@
+ 		action = wire.FileOverwritten
+ 	}
+ 
+-	var oplock uint8
+-	if req.RequestedOplockLevel != 0 {
+-		if tr.oplocks == nil {
+-			tr.oplocks = newOplockTable()
+-		}
+-		info := &oplockInfo{fileId: fid, sessID: hdr.SessionId, treeID: hdr.TreeId, path: name}
+-		if tr.oplocks.grant(name, info) {
+-			oplock = req.RequestedOplockLevel
+-		} else {
+-			if broken := tr.oplocks.breakOplock(name); broken != nil {
+-				c.sendOplockBreak(broken)
+-			}
+-		}
+-	}
+-
+ 	resp := wire.CreateResponse{
+-		OplockLevel:    oplock,
++		OplockLevel:    0,
+ 		CreateAction:   action,
+ 		CreationTime:   wire.TimeToFiletime(fi.CreationTime),
+ 		LastAccessTime: wire.TimeToFiletime(fi.LastAccess),
+@@ -390,6 +376,9 @@
+ 	if !ok {
+ 		return c.errBody(wire.StatusInvalidHandle)
+ 	}
++	if req.Length > c.srv.maxRead {
++		return c.errBody(wire.StatusInvalidParameter)
++	}
+ 	respStart := len(c.out)
+ 	c.out = wire.ReadResponseAlloc(c.out, int(req.Length))
+ 	n, err := oh.h.Read(ctx, int64(req.Offset), wire.ReadResponseData(c.out, respStart))
+@@ -434,6 +423,8 @@
+ 
+ 	if req.Flags&(wire.QueryDirRestartScans|wire.QueryDirReopen) != 0 {
+ 		oh.enumDone = false
++		oh.enumIndex = 0
++		oh.enumPattern = ""
+ 	}
+ 	oh.enumMu.Lock()
+ 	defer oh.enumMu.Unlock()
+@@ -443,9 +434,13 @@
+ 
+ 	pattern := wire.UTF16FromBytes(req.FileName)
+ 	if pattern == "" {
+-		pattern = "*"
++		pattern = oh.enumPattern
++		if pattern == "" {
++			pattern = "*"
++		}
+ 	}
+ 
++	oh.enumPattern = pattern
+ 	useFileIdBothDir := req.FileInformationClass == wire.FileIdBothDirectoryInformation
+ 	entryMinSize := wire.FileDirInfoMinSize
+ 	encoder := wire.AppendFileDirInfo
+@@ -461,6 +456,8 @@
+ 
+ 	var prevEntryStart int = -1
+ 	empty := true
++	done := true
++	index := 0
+ 	for fi, err := range oh.h.Enumerate(ctx, pattern) {
+ 		if err != nil {
+ 			if empty {
+@@ -469,7 +466,12 @@
+ 			}
+ 			break
+ 		}
+-		if len(c.out)-bufStart+entryMinSize+len(fi.Name)*2 > int(req.OutputBufferLength) {
++		index++
++		if index <= oh.enumIndex {
++			continue
++		}
++		if len(c.out)-bufStart+entryMinSize+len(fi.Name)*2+7 > int(req.OutputBufferLength) {
++			done = false
+ 			break
+ 		}
+ 		encFi := wire.FileInfo{
+@@ -488,6 +490,7 @@
+ 			wire.SetNextEntryOffset(c.out, prevEntryStart, entryStart)
+ 		}
+ 		prevEntryStart = entryStart
++		oh.enumIndex = index
+ 		empty = false
+ 	}
+ 
+@@ -498,9 +501,9 @@
+ 
+ 	bufLen := len(c.out) - bufStart
+ 	binary.LittleEndian.PutUint16(c.out[bodyStart:bodyStart+2], 9)
+-	binary.LittleEndian.PutUint16(c.out[bodyStart+2:bodyStart+4], uint16(bufStart))
++	binary.LittleEndian.PutUint16(c.out[bodyStart+2:bodyStart+4], uint16(wire.HeaderSize+8))
+ 	binary.LittleEndian.PutUint32(c.out[bodyStart+4:bodyStart+8], uint32(bufLen))
+-	oh.enumDone = true
++	oh.enumDone = done
+ 	return wire.StatusSuccess
+ }
+ 
+--- a/vendor/github.com/sonroyaalmerol/go-smb-server/smb/server/queryinfo.go
++++ b/vendor/github.com/sonroyaalmerol/go-smb-server/smb/server/queryinfo.go
+@@ -91,7 +91,7 @@
+ 		out := make([]byte, 12+len(name))
+ 		out[0] = 0x05
+ 		out[2] = 0x02
+-		out[4] = byte(len(name))
++		out[4] = 255
+ 		for i := range 4 {
+ 			out[8+i] = byte(uint32(len(name)) >> (8 * i))
+ 		}
+@@ -102,7 +102,7 @@
+ 		put64LE(out[0:8], 1<<40)
+ 		put64LE(out[8:16], 1<<39)
+ 		out[16] = 1
+-		out[18] = 1
++		out[21] = 2
+ 		return out
+ 	case wire.FileFsVolumeInformation:
+ 		label := wire.UTF16ToBytes("SMBShare")
+--- a/vendor/github.com/sonroyaalmerol/go-smb-server/smb/wire/fileops.go
++++ b/vendor/github.com/sonroyaalmerol/go-smb-server/smb/wire/fileops.go
+@@ -78,7 +78,7 @@
+ }
+ 
+ func (r *CreateResponse) Append(dst []byte) []byte {
+-	const fixed = 89
++	const fixed = 88
+ 	start := len(dst)
+ 	out := append(dst, make([]byte, fixed)...)
+ 	b := out[start:]
+@@ -173,7 +173,7 @@
+ 	out = append(out, data...)
+ 	b := out[start : start+fixed]
+ 	put16(b[0:2], 17)
+-	put16(b[2:4], uint16(start+fixed))
++	put16(b[2:4], uint16(HeaderSize+fixed))
+ 	put32(b[4:8], uint32(len(data)))
+ 	put32(b[8:12], 0)
+ 	put32(b[12:16], 0)
+@@ -186,7 +186,7 @@
+ 	out := append(dst, make([]byte, fixed+length)...)
+ 	b := out[start : start+fixed]
+ 	put16(b[0:2], 17)
+-	put16(b[2:4], uint16(start+fixed))
++	put16(b[2:4], uint16(HeaderSize+fixed))
+ 	put32(b[4:8], uint32(length))
+ 	put32(b[8:12], 0)
+ 	put32(b[12:16], 0)
+@@ -321,8 +321,8 @@
+ 
+ // Parse populates the request. msg is the full SMB2 message.
+ func (r *QueryInfoRequest) Parse(msg []byte) error {
+-	if len(msg) < createBody+41 {
+-		return fmt.Errorf("wire: query_info needs %d bytes", createBody+41)
++	if len(msg) < createBody+40 {
++		return fmt.Errorf("wire: query_info needs %d bytes", createBody+40)
+ 	}
+ 	b := msg[createBody:]
+ 	if ss := binary.LittleEndian.Uint16(b[0:2]); ss != 41 {
+@@ -374,8 +374,8 @@
+ 	out := append(dst, make([]byte, fixed)...)
+ 	out = append(out, info...)
+ 	b := out[start : start+fixed]
+-	put16(b[0:2], 9)                   // StructureSize
+-	put16(b[2:4], uint16(start+fixed)) // OutputBufferOffset (from header)
++	put16(b[0:2], 9)                        // StructureSize
++	put16(b[2:4], uint16(HeaderSize+fixed)) // OutputBufferOffset (from header)
+ 	put32(b[4:8], uint32(len(info)))
+ 	return out
+ }

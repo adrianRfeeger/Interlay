@@ -4,6 +4,16 @@ import Testing
 
 @MainActor
 struct CallHistoryTests {
+    @Test func dialRequestsUseOnlyOrdinaryPhoneNumbers() {
+        #expect(TelephonyPlugin.dialNumber("+61 (400) 000-000") == "+61400000000")
+        #expect(TelephonyPlugin.dialNumber("03 1234 5678") == "0312345678")
+        for invalid in ["", "+", "*21#", "1+2", "123,45", "12;3", "tel:12", "１２３", "1\n", "1234567890123456"] {
+            #expect(TelephonyPlugin.dialNumber(invalid) == nil)
+        }
+        #expect(DeviceInfo.defaultOutgoingCapabilities.contains(TelephonyPlugin.dialType))
+        #expect(DeviceInfo.defaultIncomingCapabilities.contains("interlay.calls.dial.result"))
+    }
+
     private func packet(_ event: String, number: String? = nil, cancelled: Bool = false) -> NetworkPacket {
         var body: [String: Any] = ["event": event]
         body["phoneNumber"] = number

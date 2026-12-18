@@ -65,11 +65,16 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: InterlayConnectorAndroid/smb/go.mod
+          cache-dependency-path: InterlayConnectorAndroid/smb/go.sum
+
       - name: Clone KDE Connect Android baseline and replay Interlay patches
         run: |
           git clone https://github.com/KDE/kdeconnect-android.git
           git -C kdeconnect-android checkout 5bcaa7dd615cfb37140f4013155997b22c1835ed
-          for patch in kdeconnect.patch edge.patch keyboard.patch calls.patch workspace.patch connector.patch transports.patch; do
+          for patch in kdeconnect.patch edge.patch keyboard.patch calls.patch workspace.patch connector.patch transports.patch dial.patch camera.patch smb.patch pointer-compat.patch; do
             git -C kdeconnect-android apply "../InterlayConnectorAndroid/$patch"
           done
 

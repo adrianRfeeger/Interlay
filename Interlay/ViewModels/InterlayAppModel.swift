@@ -183,6 +183,7 @@ public final class InterlayAppModel {
                 type: conn.peerDeviceInfo?.deviceType ?? paired?.deviceType ?? .phone,
                 status: .connected
             )
+            vm.supportsDial = conn.peerDeviceInfo?.incomingCapabilities.contains(TelephonyPlugin.dialType) == true
             vm.directCallHistory = conn.peerDeviceInfo?.incomingCapabilities.contains(TelephonyPlugin.historyRequest) == true
             wireConnectedActions(to: vm, connection: conn)
             if vm.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: deviceId) {

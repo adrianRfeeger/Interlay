@@ -17,6 +17,7 @@ struct FilesPane: View {
             .buttonStyle(.borderedProminent)
         } content: {
             PhoneDriveSection(device: device)
+            SMBSection(id: device.id).id(device.id)
 
             GlassSection("Send to phone") { SendDropArea(device: device).padding(13) }
 
@@ -237,3 +238,64 @@ struct TransferRow: View {
         .frame(width: 760, height: 600)
 }
 #endif
+
+private struct SMBSection: View {
+    let id: String
+    private let drive = SMBDrive.shared
+    @State private var expanded = false
+    @State private var name = ""
+    @State private var port = "445"
+    @State private var account = ""
+    @State private var password = ""
+    @State private var readOnly = true
+
+    var body: some View {
+        GlassSection("SMB") {
+            VStack(alignment: .leading, spacing: 10) {
+                if drive.owner == id {
+                    HStack {
+                        if drive.busy { ProgressView().controlSize(.small) }
+                        Spacer()
+                        Button("Eject") { Task { await drive.eject() } }
+                        Button("Show in Finder") { drive.open() }.disabled(!drive.ready)
+                    }.disabled(drive.busy)
+                } else if drive.owner == nil {
+                    DisclosureGroup("Connect to an Android SMB share", isExpanded: $expanded) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("For USB, open USB file sharing (SMB) in Interlay Connector and share a folder. Enter the details shown on Android and keep Read only on. For Wi-Fi, use a separate SMB 2 or 3 server with guest access disabled.")
+                                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            HStack {
+                                TextField("Share name", text: $name)
+                                TextField("Port", text: $port).frame(width: 85)
+                            }
+                            HStack {
+                                TextField("Username", text: $account)
+                                SecureField("Password", text: $password)
+                            }
+                            HStack {
+                                Toggle("Read only", isOn: $readOnly)
+                                Spacer()
+                                let share = SMBShare(name: name, port: port, user: account, readOnly: readOnly)
+                                Button("Mount") {
+                                    guard let share else { return }
+                                    let secret = password
+                                    password = ""
+                                    Task { await drive.connect(id: id, share: share, password: secret) }
+                                }.disabled(share == nil || password.isEmpty)
+                            }
+                        }.textFieldStyle(.roundedBorder).padding(.top, 8)
+                    }.onChange(of: expanded) { if !expanded { password = "" } }
+                } else {
+                    Text("Eject the other SMB share first.")
+                }
+                if drive.failedFor == id && !drive.busy {
+                    if drive.owner == id {
+                        Text("Close open files and try ejecting again.").foregroundStyle(.orange)
+                    } else {
+                        Text("Check the Wi-Fi or USB connection, share name, port and login.").foregroundStyle(.orange)
+                    }
+                }
+            }.padding(13).onDisappear { password = "" }
+        }
+    }
+}

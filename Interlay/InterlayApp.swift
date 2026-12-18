@@ -22,7 +22,12 @@ final class InterlayAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { EdgeSession.shared.stop(); widgetPublisher?.stopped() }
+    func applicationWillTerminate(_ notification: Notification) {
+        CameraPreview.shared.stop()
+        HandsFreeAudio.shared.stop()
+        EdgeSession.shared.stop()
+        widgetPublisher?.stopped()
+    }
 
     /// Finish drive work before a menu action enters AppKit’s modal termination loop.
     static func quit() {
@@ -32,6 +37,14 @@ final class InterlayAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if SMBDrive.shared.owner != nil {
+            Task {
+                let ejected = await SMBDrive.shared.quit()
+                sender.reply(toApplicationShouldTerminate: false)
+                if ejected { DispatchQueue.main.async { sender.terminate(nil) } }
+            }
+            return .terminateLater
+        }
         let display = VirtualDisplayManager.shared
         AndroidMirror.shared.stop()
         let finish = {

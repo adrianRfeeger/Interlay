@@ -82,6 +82,7 @@ public final class InterlayService: ObservableObject, UDPDiscoveryDelegate, MDNS
             runCommandPlugin,
             sftpPlugin,
             virtualDisplayPlugin,
+            CameraPreviewPlugin(),
             AndroidMirrorPlugin()
         ]
         udpDiscovery.delegate = self
@@ -516,6 +517,7 @@ public final class InterlayService: ObservableObject, UDPDiscoveryDelegate, MDNS
     }
 
     private func deactivatePlugins(for connection: DeviceConnection) {
+        SMBDrive.shared.disconnected(connection)
         guard activatedConnections.remove(ObjectIdentifier(connection)) != nil else { return }
         for plugin in plugins {
             plugin.onDisconnected(connection: connection)

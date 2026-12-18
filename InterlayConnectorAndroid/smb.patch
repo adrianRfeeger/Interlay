@@ -1,0 +1,385 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -54,6 +54,8 @@
+ 
+     sourceSets.getByName("main") {
+         res.directories += licenseResDir
++        jniLibs.directories += "$projectDir/build/interlaySmb/jni"
++        assets.directories += "$projectDir/build/interlaySmb/assets"
+     }
+ 
+     compileOptions {
+@@ -69,6 +71,10 @@
+     }
+ 
+     packaging {
++        jniLibs {
++            useLegacyPackaging = true
++            keepDebugSymbols += "**/libinterlay_smb.so"
++        }
+         resources {
+             merges += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE", "META-INF/LICENSE.md", "META-INF/NOTICE")
+         }
+@@ -361,7 +367,15 @@
+     }
+ }
+ 
++val buildInterlaySmb by tasks.registering(Exec::class) {
++    val source = file("../InterlayConnectorAndroid/smb")
++    inputs.dir(source)
++    outputs.dir(layout.buildDirectory.dir("interlaySmb"))
++    commandLine("bash", source.resolve("build.sh"))
++}
++
+ tasks.named("preBuild") {
++    dependsOn(buildInterlaySmb)
+     dependsOn("generateLicenseReport")
+ }
+ 
+diff --git a/src/main/AndroidManifest.xml b/src/main/AndroidManifest.xml
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -483,6 +483,7 @@
+                 <action android:name="android.service.controls.ControlsProviderService" />
+             </intent-filter>
+         </service>
++        <activity android:name="org.kde.kdeconnect.ui.SmbActivity" android:exported="false" />
+         <activity android:name="org.kde.kdeconnect.plugins.camerapreview.CameraPreviewActivity"
+             android:exported="false" android:excludeFromRecents="true"
+             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+diff --git a/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt b/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
+--- a/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
++++ b/src/main/java/org/kde/kdeconnect/ui/MainActivity.kt
+@@ -48,6 +48,7 @@
+ private const val MENU_ENTRY_ADD_DEVICE = 1 //0 means no-selection
+ private const val MENU_ENTRY_SETTINGS = 2
+ private const val MENU_ENTRY_ABOUT = 3
++private const val MENU_ENTRY_SMB = 4
+ private const val MENU_ENTRY_DEVICE_FIRST_ID = 1000 //All subsequent ids are devices in the menu
+ private const val MENU_ENTRY_DEVICE_UNKNOWN = 9999 //It's still a device, but we don't know which one yet
+ private const val STATE_SELECTED_MENU_ENTRY = "selected_entry" //Saved only in onSaveInstanceState
+@@ -138,6 +139,11 @@
+         mNavViewDeviceType?.setImageResource(R.drawable.interlay_mark)
+         mNavViewDeviceName.text = deviceName
+         mNavigationView.setNavigationItemSelectedListener { menuItem: MenuItem ->
++            if (menuItem.itemId == MENU_ENTRY_SMB) {
++                mDrawerLayout?.closeDrawer(mNavigationView)
++                startActivity(Intent(this, SmbActivity::class.java))
++                return@setNavigationItemSelectedListener false
++            }
+             mCurrentMenuEntry = menuItem.itemId
+             when (mCurrentMenuEntry) {
+                 MENU_ENTRY_ADD_DEVICE -> {
+@@ -280,6 +286,9 @@
+         val addDeviceItem = devicesMenu.add(Menu.FIRST, MENU_ENTRY_ADD_DEVICE, 1000, R.string.pair_new_device)
+         addDeviceItem.setIcon(R.drawable.ic_action_content_add_circle_outline_32dp)
+         addDeviceItem.isCheckable = true
++        if (SmbActivity.binary(this).canExecute()) {
++            menu.add(Menu.FIRST, MENU_ENTRY_SMB, 1000, R.string.smb_title)
++        }
+         val settingsItem = menu.add(Menu.FIRST, MENU_ENTRY_SETTINGS, 1000, R.string.settings)
+         settingsItem.setIcon(R.drawable.ic_settings_white_32dp)
+         settingsItem.isCheckable = true
+diff --git a/src/main/java/org/kde/kdeconnect/ui/SmbActivity.kt b/src/main/java/org/kde/kdeconnect/ui/SmbActivity.kt
+new file mode 100644
+index 0000000..d8b2ef9
+--- /dev/null
++++ b/src/main/java/org/kde/kdeconnect/ui/SmbActivity.kt
+@@ -0,0 +1,177 @@
++// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++package org.kde.kdeconnect.ui
++
++import android.content.Context
++import android.net.Uri
++import android.os.Bundle
++import android.provider.DocumentsContract.Document
++import android.provider.DocumentsContract
++import android.view.Gravity
++import android.view.WindowManager
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.ScrollView
++import android.widget.TextView
++import androidx.activity.ComponentActivity
++import androidx.activity.result.contract.ActivityResultContracts
++import org.json.JSONObject
++import org.kde.kdeconnect_tp.R
++import java.io.File
++import kotlin.concurrent.thread
++
++class SmbActivity : ComponentActivity() {
++    companion object {
++        fun binary(context: Context) = File(context.applicationInfo.nativeLibraryDir, "libinterlay_smb.so")
++    }
++
++    private lateinit var status: TextView
++    private lateinit var choose: Button
++    private lateinit var stop: Button
++    private var server: Process? = null
++    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
++        if (uri != null) {
++            runCatching { start(folder(uri)) }.onFailure { finishSharing(R.string.smb_error) }
++        }
++    }
++
++    private fun folder(uri: Uri): Uri {
++        require(uri.authority == "com.android.externalstorage.documents")
++        val id = DocumentsContract.getTreeDocumentId(uri)
++        require(id.startsWith("primary:"))
++        val relative = id.removePrefix("primary:")
++        require(relative.split('/').all { it.isNotBlank() && !it.startsWith('.') })
++        require(!relative.substringBefore('/').equals("Android", ignoreCase = true))
++        return uri
++    }
++
++    // Keep the URI in this activity. Only the system external storage provider
++    // is accepted because its document IDs are relative filesystem paths.
++    private fun serve(tree: Uri, request: JSONObject): JSONObject {
++        val name = request.getString("name")
++        require(name.isEmpty() || name.split('/').all {
++            it.isNotEmpty() && !it.startsWith('.') && it.none { ch -> ch == '\\' || ch == ':' || ch == '\u0000' }
++        })
++        val root = DocumentsContract.getTreeDocumentId(tree)
++        val id = if (name.isEmpty()) root else "$root/$name"
++        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
++        val op = request.getString("op")
++        if (op == "read") {
++            val offset = request.getLong("offset")
++            val size = request.getInt("size")
++            require(offset >= 0 && size in 0..1048576)
++            val bytes = ByteArray(size)
++            val count = requireNotNull(contentResolver.openFileDescriptor(uri, "r")).let { fd ->
++                android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use {
++                    it.channel.position(offset)
++                    it.read(bytes).coerceAtLeast(0)
++                }
++            }
++            return JSONObject().put("Data", android.util.Base64.encodeToString(bytes, 0, count, android.util.Base64.NO_WRAP))
++        }
++        require(op == "list" || op == "stat")
++        val target = if (op == "list") DocumentsContract.buildChildDocumentsUriUsingTree(tree, id) else uri
++        val columns = arrayOf(
++            Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE,
++            Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED
++        )
++        val children = org.json.JSONArray()
++        requireNotNull(contentResolver.query(target, columns, null, null, null)).use { cursor ->
++            while (cursor.moveToNext()) {
++                val entry = JSONObject().put("Name", cursor.getString(0))
++                    .put("Size", cursor.getLong(1).coerceAtLeast(0))
++                    .put("Directory", cursor.getString(2) == Document.MIME_TYPE_DIR)
++                    .put("Modified", cursor.getLong(3))
++                if (op == "stat") return JSONObject().put("Item", entry)
++                children.put(entry)
++            }
++        }
++        return if (op == "list") JSONObject().put("Children", children) else JSONObject().put("Missing", true)
++    }
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
++        val body = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            gravity = Gravity.CENTER_HORIZONTAL
++            val pad = (24 * resources.displayMetrics.density).toInt()
++            setPadding(pad, pad * 2, pad, pad * 2)
++        }
++        body.addView(TextView(this).apply { textSize = 24f; setText(R.string.smb_title) })
++        body.addView(TextView(this).apply { textSize = 16f; setText(R.string.smb_help) })
++        status = TextView(this).apply { textSize = 18f; typeface = android.graphics.Typeface.MONOSPACE }
++        body.addView(status)
++        choose = Button(this).apply {
++            setText(R.string.smb_choose)
++            setOnClickListener { picker.launch(null) }
++        }
++        body.addView(choose)
++        stop = Button(this).apply {
++            setText(R.string.smb_stop)
++            isEnabled = false
++            setOnClickListener { finishSharing() }
++        }
++        body.addView(stop)
++        setContentView(ScrollView(this).apply { addView(body) })
++    }
++
++    private fun start(folder: Uri) {
++        check(server == null)
++        val child = ProcessBuilder(binary(this).absolutePath).start()
++        server = child
++        choose.isEnabled = false
++        stop.isEnabled = true
++        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        thread(name = "Interlay SMB") {
++            try {
++                val writer = child.outputStream.bufferedWriter()
++                writer.write("Interlay-SAF-1")
++                writer.newLine()
++                writer.flush()
++                val reader = child.inputStream.bufferedReader()
++                val password = requireNotNull(reader.readLine())
++                require(password.matches(Regex("[A-Z2-7]{24}")))
++                val port = reader.readLine().toInt()
++                require(port in 1024..65535)
++                runOnUiThread {
++                    if (server === child) {
++                        status.text = getString(R.string.smb_details, DocumentsContract.getTreeDocumentId(folder).substringAfterLast('/').substringAfter(':'), port.toString(), password)
++                    }
++                }
++                while (true) {
++                    val line = reader.readLine() ?: break
++                    val response = try {
++                        serve(folder, JSONObject(line))
++                    } catch (_: java.io.FileNotFoundException) {
++                        JSONObject().put("Missing", true)
++                    } catch (_: Exception) {
++                        JSONObject().put("Denied", true)
++                    }
++                    writer.write(response.toString())
++                    writer.newLine()
++                    writer.flush()
++                }
++                child.waitFor()
++            } catch (_: Exception) {
++                // The activity may have closed the process during startup.
++            } finally {
++                runOnUiThread { if (server === child) finishSharing(R.string.smb_error) }
++            }
++        }
++    }
++
++    private fun finishSharing(message: Int = 0) {
++        val child = server
++        server = null
++        child?.destroy()
++        status.text = if (message == 0) "" else getString(message)
++        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        choose.isEnabled = true
++        stop.isEnabled = false
++    }
++
++    override fun onStop() {
++        finishSharing()
++        super.onStop()
++    }
++}
+diff --git a/src/main/res/values/interlay_smb.xml b/src/main/res/values/interlay_smb.xml
+new file mode 100644
+index 0000000..d562831
+--- /dev/null
++++ b/src/main/res/values/interlay_smb.xml
+@@ -0,0 +1,8 @@
++<resources>
++    <string name="smb_title">USB file sharing (SMB)</string>
++    <string name="smb_help">Choose a readable folder in internal storage. On your USB-connected Mac, open Files in Interlay and enter the details below. Access is read only. Eject in Finder before leaving this screen. Sharing stops when you leave or after 15 minutes.</string>
++    <string name="smb_choose">Share a folder</string>
++    <string name="smb_stop">Stop sharing</string>
++    <string name="smb_details">\n%1$s\nShare: PHONE\nPort: %2$s\nUser: interlay\nPassword:\n%3$s\n</string>
++    <string name="smb_error">Sharing ended or the folder is unavailable. Choose a folder the Connector can already read.</string>
++</resources>
+diff --git a/src/main/res/values-de/interlay_smb.xml b/src/main/res/values-de/interlay_smb.xml
+new file mode 100644
+index 0000000..87e8f78
+--- /dev/null
++++ b/src/main/res/values-de/interlay_smb.xml
+@@ -0,0 +1,8 @@
++<resources>
++    <string name="smb_title">USB-Dateifreigabe (SMB)</string>
++    <string name="smb_help">Wähle einen lesbaren Ordner im internen Speicher. Öffne auf dem per USB verbundenen Mac in Interlay die Dateien und gib die Angaben unten ein. Nur Lesezugriff. Wirf die Freigabe vor dem Verlassen dieser Ansicht im Finder aus. Die Freigabe endet beim Verlassen oder nach 15 Minuten.</string>
++    <string name="smb_choose">Ordner freigeben</string>
++    <string name="smb_stop">Freigabe beenden</string>
++    <string name="smb_details">\n%1$s\nFreigabe: PHONE\nPort: %2$s\nBenutzer: interlay\nPasswort:\n%3$s\n</string>
++    <string name="smb_error">Freigabe beendet oder Ordner nicht verfügbar. Wähle einen für den Connector lesbaren Ordner.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-es/interlay_smb.xml b/src/main/res/values-es/interlay_smb.xml
+new file mode 100644
+index 0000000..332177d
+--- /dev/null
++++ b/src/main/res/values-es/interlay_smb.xml
+@@ -0,0 +1,8 @@
++<resources>
++    <string name="smb_title">Compartir archivos por USB (SMB)</string>
++    <string name="smb_help">Elige una carpeta accesible del almacenamiento interno. En el Mac conectado por USB, abre Archivos en Interlay e introduce los datos de abajo. Solo lectura. Expulsa el recurso en Finder antes de salir. Se dejará de compartir al salir de esta pantalla o tras 15 minutos.</string>
++    <string name="smb_choose">Compartir una carpeta</string>
++    <string name="smb_stop">Dejar de compartir</string>
++    <string name="smb_details">\n%1$s\nRecurso: PHONE\nPuerto: %2$s\nUsuario: interlay\nContraseña:\n%3$s\n</string>
++    <string name="smb_error">El acceso ha terminado o la carpeta no está disponible. Elige una carpeta que el conector ya pueda leer.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-fr/interlay_smb.xml b/src/main/res/values-fr/interlay_smb.xml
+new file mode 100644
+index 0000000..d44e476
+--- /dev/null
++++ b/src/main/res/values-fr/interlay_smb.xml
+@@ -0,0 +1,8 @@
++<resources>
++    <string name="smb_title">Partage de fichiers USB (SMB)</string>
++    <string name="smb_help">Choisissez un dossier lisible du stockage interne. Dans Interlay sur le Mac connecté par USB, ouvrez Fichiers et saisissez les informations ci-dessous. Accès en lecture seule. Éjectez le partage dans le Finder avant de quitter cet écran. Le partage s’arrête à la fermeture ou après 15 minutes.</string>
++    <string name="smb_choose">Partager un dossier</string>
++    <string name="smb_stop">Arrêter le partage</string>
++    <string name="smb_details">\n%1$s\nPartage: PHONE\nPort: %2$s\nUtilisateur: interlay\nMot de passe:\n%3$s\n</string>
++    <string name="smb_error">Partage terminé ou dossier indisponible. Choisissez un dossier déjà accessible au connecteur.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-it/interlay_smb.xml b/src/main/res/values-it/interlay_smb.xml
+new file mode 100644
+index 0000000..4f9c741
+--- /dev/null
++++ b/src/main/res/values-it/interlay_smb.xml
+@@ -0,0 +1,8 @@
++<resources>
++    <string name="smb_title">Condivisione file USB (SMB)</string>
++    <string name="smb_help">Scegli una cartella leggibile nella memoria interna. Sul Mac collegato tramite USB, apri File in Interlay e inserisci i dati indicati. Accesso in sola lettura. Espelli la condivisione nel Finder prima di uscire. La condivisione termina quando esci da questa schermata o dopo 15 minuti.</string>
++    <string name="smb_choose">Condividi cartella</string>
++    <string name="smb_stop">Interrompi condivisione</string>
++    <string name="smb_details">\n%1$s\nCondivisione: PHONE\nPorta: %2$s\nUtente: interlay\nPassword:\n%3$s\n</string>
++    <string name="smb_error">Condivisione terminata o cartella non disponibile. Scegli una cartella già accessibile al connettore.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-ja/interlay_smb.xml b/src/main/res/values-ja/interlay_smb.xml
+new file mode 100644
+index 0000000..089cae6
+--- /dev/null
++++ b/src/main/res/values-ja/interlay_smb.xml
+@@ -0,0 +1,8 @@
++<resources>
++    <string name="smb_title">USB ファイル共有 (SMB)</string>
++    <string name="smb_help">内部ストレージの読み取り可能なフォルダを選択してください。USB 接続した Mac の Interlay で「ファイル」を開き、下記の情報を入力します。読み取り専用です。この画面を離れる前に Finder で取り出してください。画面を離れるか、15 分経過すると共有が終了します。</string>
++    <string name="smb_choose">フォルダを共有</string>
++    <string name="smb_stop">共有を停止</string>
++    <string name="smb_details">\n%1$s\n共有名: PHONE\nポート: %2$s\nユーザー: interlay\nパスワード:\n%3$s\n</string>
++    <string name="smb_error">共有が終了したか、フォルダを利用できません。コネクタが読み取れるフォルダを選択してください。</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-pt-rBR/interlay_smb.xml b/src/main/res/values-pt-rBR/interlay_smb.xml
+new file mode 100644
+index 0000000..430a856
+--- /dev/null
++++ b/src/main/res/values-pt-rBR/interlay_smb.xml
+@@ -0,0 +1,8 @@
++<resources>
++    <string name="smb_title">Compartilhamento de arquivos USB (SMB)</string>
++    <string name="smb_help">Escolha uma pasta acessível no armazenamento interno. No Mac conectado por USB, abra Arquivos no Interlay e insira os dados abaixo. Acesso somente leitura. Ejete no Finder antes de sair desta tela. O compartilhamento termina ao sair ou após 15 minutos.</string>
++    <string name="smb_choose">Compartilhar uma pasta</string>
++    <string name="smb_stop">Parar de compartilhar</string>
++    <string name="smb_details">\n%1$s\nCompartilhamento: PHONE\nPorta: %2$s\nUsuário: interlay\nSenha:\n%3$s\n</string>
++    <string name="smb_error">O compartilhamento terminou ou a pasta está indisponível. Escolha uma pasta que o conector já possa ler.</string>
++</resources>
+\ No newline at end of file
+diff --git a/src/main/res/values-zh-rCN/interlay_smb.xml b/src/main/res/values-zh-rCN/interlay_smb.xml
+new file mode 100644
+index 0000000..33909a9
+--- /dev/null
++++ b/src/main/res/values-zh-rCN/interlay_smb.xml
+@@ -0,0 +1,8 @@
++<resources>
++    <string name="smb_title">USB 文件共享 (SMB)</string>
++    <string name="smb_help">选择内部存储中的可读文件夹。在通过 USB 连接的 Mac 上打开 Interlay 的“文件”，输入以下信息。仅限读取。离开此屏幕前请在访达中推出共享。离开此屏幕或 15 分钟后，共享将停止。</string>
++    <string name="smb_choose">共享文件夹</string>
++    <string name="smb_stop">停止共享</string>
++    <string name="smb_details">\n%1$s\n共享名: PHONE\n端口: %2$s\n用户名: interlay\n密码:\n%3$s\n</string>
++    <string name="smb_error">共享已结束或文件夹不可用。请选择连接器已能读取的文件夹。</string>
++</resources>
+\ No newline at end of file

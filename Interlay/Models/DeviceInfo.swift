@@ -93,6 +93,7 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         // Call and message events.
         "kdeconnect.telephony",
         "interlay.calls.history",
+        "interlay.calls.dial.result",
         // File, text, and URL sharing
         "kdeconnect.share.request",
         "kdeconnect.share.request.update",
@@ -110,6 +111,7 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         // Phone storage, for Finder
         "kdeconnect.sftp",
         "kdeconnect.interlay.display",
+        "interlay.camera.preview",
         "kdeconnect.interlay.mirror",
         // Remote commands
         "kdeconnect.runcommand.request",
@@ -149,6 +151,7 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         "kdeconnect.sms.request",
         "kdeconnect.sftp.request",
         "kdeconnect.interlay.display",
+        "interlay.camera.preview",
         "kdeconnect.interlay.mirror",
         "kdeconnect.sms.request_conversations",
         "kdeconnect.sms.request_conversation",
@@ -159,6 +162,7 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         // Silencing the ringer from an incoming-call notification
         "kdeconnect.telephony.request_mute",
         "interlay.calls.request",
+        "interlay.calls.dial",
         // Remote commands
         "kdeconnect.runcommand",
         "kdeconnect.runcommand.output"

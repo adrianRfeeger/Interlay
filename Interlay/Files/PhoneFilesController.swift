@@ -131,6 +131,7 @@ final class PhoneFilesController {
     }
 
     private func checkForEjectedDrives() {
+        SMBDrive.shared.checkFinder()
         guard !quitting else { return }
         for (deviceId, mount) in mounts where !PhoneMount.isMounted(mount.mountPoint) {
             InterlayLog("[Files] \(mount.name) was ejected")

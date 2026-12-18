@@ -186,6 +186,7 @@ struct ContactsPane: View {
                                             .font(.body)
                                             .monospacedDigit()
                                         Spacer()
+                                        ContactDialButton(device: device, number: number)
                                         Button {
                                             copyToClipboard(number)
                                         } label: {
